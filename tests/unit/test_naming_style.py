@@ -43,10 +43,16 @@ def test_traditional_preset(smiles, default, traditional):
 
 
 def test_iupac2013_nests_enclosing_marks():
+    expected = "2-({1-[(3-methylbutan-2-yl)amino]-1-oxopropan-2-yl}oxy)benzoic acid"
     assert oc.name(NESTED).name == "2-((1-((3-methylbutan-2-yl)amino)-1-oxopropan-2-yl)oxy)benzoic acid"
-    assert (
-        oc.name(NESTED, style="iupac2013").name == "2-({1-[(3-methylbutan-2-yl)amino]-1-oxopropan-2-yl}oxy)benzoic acid"
-    )
+    assert oc.name(NESTED, style="iupac2013").name == expected
+
+
+def test_default_nesting_ignores_intrinsic_von_baeyer_brackets_end_to_end():
+    smiles = "CC1(C)C2CCC1(CS(=O)(=O)O)C(=O)C2"
+    expected = "1-(7,7-dimethyl-2-oxobicyclo[2.2.1]heptan-1-yl)methanesulfonic acid"
+    assert oc.name(smiles).name == expected
+    assert oc.name(smiles, style="iupac2013").name == expected
 
 
 def test_alternating_enclosing_marks():
@@ -56,7 +62,7 @@ def test_alternating_enclosing_marks():
     )
     alternating = (("(", ")"), ("[", "]"))
     assert nest_enclosing_marks("a(b(c(d(methyl)ethyl)ethyl)ethyl)", alternating) == "a[b(c[d(methyl)ethyl]ethyl)ethyl]"
-    # Descriptor brackets count as level 1, so the mark around them is level 2: parentheses again.
+    # Ring-assembly brackets are intrinsic and do not raise the enclosure level.
     assert (
         nest_enclosing_marks("4-([1,1'-biphenyl]-4-yl)butanoic acid", alternating)
         == "4-([1,1'-biphenyl]-4-yl)butanoic acid"
@@ -108,8 +114,14 @@ def test_batch_and_trace_paths_apply_style():
     [
         ("((2R)-butan-2-yl)benzene", "[(2R)-butan-2-yl]benzene"),
         ("(2R,3S)-2-((4-methylphenyl)methyl)butane", "(2R,3S)-2-[(4-methylphenyl)methyl]butane"),
-        ("2-(naphthalen-1(2H)-yl)ethanol", "2-[naphthalen-1(2H)-yl]ethanol"),
-        ("4-([1,1'-biphenyl]-4-yl)butanoic acid", "4-{[1,1'-biphenyl]-4-yl}butanoic acid"),
+        ("2-(naphthalen-1(2H)-yl)ethanol", "2-(naphthalen-1(2H)-yl)ethanol"),
+        ("4-([1,1'-biphenyl]-4-yl)butanoic acid", "4-([1,1'-biphenyl]-4-yl)butanoic acid"),
+        (
+            "(7,7-dimethyl-2-oxobicyclo[2.2.1]heptan-1-yl)methanesulfonic acid",
+            "(7,7-dimethyl-2-oxobicyclo[2.2.1]heptan-1-yl)methanesulfonic acid",
+        ),
+        ("N-(dibenzo[b,d]furan-1-yl)acetamide", "N-(dibenzo[b,d]furan-1-yl)acetamide"),
+        ("1-(3,4-dihydroquinolin-1(2H)-yl)ethan-1-one", "1-(3,4-dihydroquinolin-1(2H)-yl)ethan-1-one"),
         ("bis(2-chloroethyl)amine", "bis(2-chloroethyl)amine"),
         ("(E)-but-2-ene", "(E)-but-2-ene"),
         ("a((b((c((d))))))", "a((b((c((d))))))"),  # no enclosed words: untouched

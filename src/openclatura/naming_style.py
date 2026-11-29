@@ -2,8 +2,8 @@
 
 A style never changes which structure a name describes; it only selects
 between equivalent spellings.  ``NamingStyle()`` reproduces the engine's
-historical output byte for byte, so the default path and every benchmark
-built on it stay unchanged.
+historical output byte for byte, so the default path and every benchmark built
+on it stay unchanged.
 
 Styles act at two points:
 
@@ -165,6 +165,7 @@ def place_parent_locants(core_name: str) -> str:
 # subtractive locants 1(10).  Enclosed prefixes always hold a word of three or
 # more lowercase letters.
 _ENCLOSED_WORD = re.compile(r"[a-z]{3,}")
+_ADDED_INDICATED_H = re.compile(r"(?:\d+[a-z]?'*H)(?:,\d+[a-z]?'*H)*")
 _OPENERS = {"(": ")", "[": "]", "{": "}"}
 _NESTED_MARKS = (("(", ")"), ("[", "]"), ("{", "}"))
 _ALTERNATING_MARKS = (("(", ")"), ("[", "]"))
@@ -175,12 +176,13 @@ def nest_enclosing_marks(name: str, marks: tuple[tuple[str, str], ...] = _NESTED
 
     The default cycle is the P-16.5.4 order ``{[({[( )]})]}``.
 
-    Each enclosing mark takes the level one above the highest mark it
-    contains.  Descriptor parentheses (stereo, added hydrogen) count as
-    level 0 and keep their parentheses; brackets that belong to a
-    descriptor (``bicyclo[2.2.1]``, ``thieno[2,3-b]``, ``[1,1'-biphenyl]``)
-    count as level 1 and are kept as written.  Unbalanced input is returned
-    unchanged.
+    Each enclosing mark takes the level one above the highest enclosing mark
+    it contains.  As required by P-16.5.4.1, added-indicated-hydrogen
+    parentheses and the intrinsic brackets of ring fusion, spiro fusion, ring
+    assemblies and extended von Baeyer names keep their spelling but do not
+    contribute a nesting level.  Independent descriptors such as stereo keep
+    their parentheses and do contribute a level when another name fragment
+    encloses them.  Unbalanced input is returned unchanged.
     """
 
     if "(" not in name:
@@ -209,11 +211,18 @@ def nest_enclosing_marks(name: str, marks: tuple[tuple[str, str], ...] = _NESTED
         inner = max((level(child) for child in children), default=-1)
         opener = name[open_index]
         if opener != "(":
-            # Descriptor brackets are written as is but still raise the
-            # marks around them.
-            return max(1, inner + 1)
+            # Intrinsic brackets keep their spelling and are ignored when the
+            # surrounding enclosure level is selected (P-16.5.4.1.2).  A real
+            # enclosing mark nested inside them still propagates outward.
+            return inner
         own = inner + 1
         if _ENCLOSED_WORD.search(name, open_index + 1, close_index) is None:
+            body = name[open_index + 1 : close_index]
+            if _ADDED_INDICATED_H.fullmatch(body):
+                # Added indicated H is explicitly ignored (P-16.5.4.1.1).
+                return inner
+            # Independent descriptors such as (2R) keep parentheses but count
+            # as a level when enclosed by another name fragment.
             return own if children else 0
         open_mark, close_mark = marks[own % len(marks)]
         chars[open_index] = open_mark
