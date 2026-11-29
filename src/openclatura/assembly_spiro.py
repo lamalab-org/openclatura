@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 
 from .assembly_parts import AssemblyParts, NameAtomBinding, NameTokenBinding, SubstituentItem, UnsaturationItem
+from .assembly_utils import needs_hyphen
 from .formatting import strip_outer_parentheses
 from .locants import parse_locant
 from .name_operations import HydroOperation
@@ -1056,9 +1057,12 @@ def format_spiro_core(
     # and the parent's were primed before rendering.
     side_cited_first = any(spiro.cited_first for spiro in spiro_subs)
     if side_prefixes:
-        if not side_cited_first:
+        # P-24.3.4 contracts the underlying identical hydrocarbon components.
+        # The side remains the primed component even when its replacement
+        # prefix made it alphabetically first before contraction.
+        if "spirobi[" in core_name or not side_cited_first:
             side_prefixes = _prime_replacement_prefixes_for_primed_component(core_name, side_prefixes)
-        core_name = "-".join(side_prefixes) + core_name
+        core_name = _prepend_spiro_prefixes(core_name, side_prefixes)
     if not side_cited_first:
         core_name = _prime_inline_replacement_prefixes_for_primed_component(core_name)
     return core_name, "", suffix_str
@@ -1136,8 +1140,16 @@ def _format_dispiro_core(
         core += _format_side_suffixes(side_suffixes)
     if side_prefixes:
         side_prefixes = _prime_replacement_prefixes_for_primed_component(core, side_prefixes)
-        core = "-".join(side_prefixes) + core
+        core = _prepend_spiro_prefixes(core, side_prefixes)
     return core
+
+
+def _prepend_spiro_prefixes(core_name: str, prefixes: list[str]) -> str:
+    """Join hoisted prefixes to a spiro core without merging adjacent locants."""
+
+    prefix = "-".join(prefixes)
+    separator = "-" if needs_hyphen(prefix, core_name) else ""
+    return f"{prefix}{separator}{core_name}"
 
 
 def _is_polycyclic_spiro_side(spiro: SpiroAssembly) -> bool:
@@ -1239,11 +1251,9 @@ def _prime_inline_replacement_prefixes_for_primed_component(core_name: str) -> s
 
 
 def _spiro_names_its_components(core_name: str) -> bool:
-    """
-    Whether the spiro descriptor names its rings rather than counting them.
-    """
+    """Whether hoisted side-component prefixes require primed locants."""
 
-    return bool(re.search(r"spiro\[[^\]]*'", core_name))
+    return "spirobi[" in core_name or bool(re.search(r"spiro\[[^\]]*'", core_name))
 
 
 def _prime_side_suffixes(suffixes: tuple[tuple[str, str], ...], prime: str) -> list[tuple[str, str]]:

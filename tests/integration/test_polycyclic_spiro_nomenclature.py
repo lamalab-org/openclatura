@@ -20,6 +20,38 @@ CASES = (
         "C1=CC2(CCC3(CC2)c2ccccc2-c2ccccc23)c2ccccc21",
         "dispiro[fluorene-9,1'-cyclohexane-4',1''-indene]",
     ),
+    (
+        "C1C2CC1C21C2CC1O2",
+        "2'-oxa-2,4'-spirobi[bicyclo[1.1.1]pentane]",
+    ),
+    (
+        "C1C2CC3(C12)C1COC31",
+        "2'-oxa-2,5'-spirobi[bicyclo[2.1.0]pentane]",
+    ),
+    (
+        "C1C2N1CC21C2CCC12",
+        "1'-aza-5,3'-spirobi[bicyclo[2.1.0]pentane]",
+    ),
+    (
+        "C1C2OC3(C12)C1CCC31",
+        "2'-oxa-5,3'-spirobi[bicyclo[2.1.0]pentane]",
+    ),
+    (
+        "C1CC2C1C21CC2NC12",
+        "5'-aza-5,2'-spirobi[bicyclo[2.1.0]pentane]",
+    ),
+    (
+        "C1CC2C1C21CC2OC12",
+        "5'-oxa-5,2'-spirobi[bicyclo[2.1.0]pentane]",
+    ),
+    (
+        "C1C2CC3(CN4CC34)C12",
+        "1'-aza-2,3'-spirobi[bicyclo[2.1.0]pentane]",
+    ),
+    (
+        "C1C2CC3(OC4CC34)C12",
+        "2'-oxa-2,3'-spirobi[bicyclo[2.1.0]pentane]",
+    ),
 )
 
 
