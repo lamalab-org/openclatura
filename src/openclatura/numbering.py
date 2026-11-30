@@ -270,7 +270,13 @@ def _substituent_citation_name(item) -> str:
     bracket precedes every letter.
     """
 
-    name = str(getattr(item, "name", item) or "")
+    spiro = getattr(item, "spiro", None)
+    # P-24.6 numbers an unbranched polyspiro assembly in the direction that
+    # starts with the alphabetically earlier terminal component.  Spiro sides
+    # deliberately have an empty ``SubstituentItem.name`` because their name is
+    # carried by the structured assembly object, so include that component name
+    # in the ordinary citation-order tie-break.
+    name = str(spiro.side_parent_name if spiro is not None else getattr(item, "name", item) or "")
     return "".join(char for char in name.lower() if char.isalpha())
 
 
@@ -554,8 +560,13 @@ def _substituent_citation_locants(
             continue
         locant = oriented_path.index(idx) + 1
         for item in substituent_mapping[idx]:
-            name = item.name if hasattr(item, "name") else item
-            alpha_list.append((_substituent_sort_key(name), locant))
+            spiro = getattr(item, "spiro", None)
+            if spiro is not None:
+                sort_key = _substituent_citation_name(item)
+            else:
+                name = item.name if hasattr(item, "name") else item
+                sort_key = _substituent_sort_key(name)
+            alpha_list.append((sort_key, locant))
     alpha_list.sort(key=lambda item: item[0])
     return tuple(locant for _, locant in alpha_list)
 

@@ -471,7 +471,13 @@ def assemble_name_raw(parts: AssemblyParts) -> str:
             stem_str, unsat_str, terminal_e, suffix_str = format_parent_tail(parts, stem_str, terminal_e, spiro_subs)
 
         core_name, terminal_e, suffix_str = format_spiro_core(
-            stem_str, unsat_str, terminal_e, spiro_subs, suffix_str, parent_terminal_e=spiro_parent_terminal
+            stem_str,
+            unsat_str,
+            terminal_e,
+            spiro_subs,
+            suffix_str,
+            parent_terminal_e=spiro_parent_terminal,
+            parent_is_polycyclic=parts.is_bicycle or parts.is_polycycle,
         )
         core_name = _add_indicated_hydrogen_prefix(parts, core_name, allow_locant_elision=not spiro_subs)
         core_name, suffix_str = _move_added_hydrogen_to_suffix(parts, core_name, suffix_str)

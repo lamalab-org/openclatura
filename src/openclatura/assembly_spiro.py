@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 
 from .assembly_parts import AssemblyParts, NameAtomBinding, NameTokenBinding, SubstituentItem, UnsaturationItem
+from .assembly_utils import needs_hyphen
 from .formatting import strip_outer_parentheses
 from .locants import parse_locant
 from .name_operations import HydroOperation
@@ -528,7 +529,16 @@ def split_spiro_substituents(parts: AssemblyParts) -> list[SpiroAssembly]:
         _project_locanted_hw_component(parts)
         spiro_subs = [_deduplicate_shared_replacements(parts, side) for side in spiro_subs]
     if len(spiro_subs) == 2 and not any(side.continuation for side in spiro_subs):
-        spiro_subs.sort(key=lambda side: (parse_locant(side.parent_locant), side.side_parent_name))
+        # P-24.6 starts an unbranched polyspiro name at the alphabetically
+        # earlier terminal component.  Terminal and central spiro locants only
+        # break a tie between identical component names (P-24.4.2).
+        spiro_subs.sort(
+            key=lambda side: (
+                spiro_component_sort_key(side.side_parent_name),
+                parse_locant(side.side_locant),
+                parse_locant(side.parent_locant),
+            )
+        )
         _prime_central_spiro_parts(parts)
         spiro_subs = [_rescope_spiro_side(spiro_subs[0], ""), _rescope_spiro_side(spiro_subs[1], "''")]
     elif len(spiro_subs) == 1 and spiro_subs[0].continuation is not None:
@@ -974,12 +984,22 @@ def format_spiro_core(
     suffix_str: str = "",
     *,
     parent_terminal_e: str = "e",
+    parent_is_polycyclic: bool = False,
 ) -> tuple[str, str, str]:
     if not spiro_subs:
         return stem_str + unsat_str + terminal_e, terminal_e, suffix_str
     core_name = stem_str + unsat_str + ("" if stem_str.endswith("ium") else parent_terminal_e)
     if len(spiro_subs) == 2 and not core_name.startswith("spiro["):
-        return _format_dispiro_core(core_name, terminal_e, spiro_subs), "", suffix_str
+        return (
+            _format_dispiro_core(
+                core_name,
+                terminal_e,
+                spiro_subs,
+                parent_is_polycyclic=parent_is_polycyclic,
+            ),
+            "",
+            suffix_str,
+        )
     side_prefixes = []
     side_suffixes = []
     for spiro in spiro_subs:
@@ -998,6 +1018,9 @@ def format_spiro_core(
                 side_parent_name=s_name,
             )
         if core_name.startswith("spiro["):
+            continue
+        if _is_spirobi_assembly(core_name, spiro, parent_is_polycyclic=parent_is_polycyclic):
+            core_name = f"{spiro.parent_locant},{_spiro_side_locant(spiro)}'-spirobi[{_spiro_side_name(core_name)}]"
             continue
         if _spiro_side_parent_needs_parentheses(s_name):
             s_name_str = f"({s_name})"
@@ -1034,9 +1057,12 @@ def format_spiro_core(
     # and the parent's were primed before rendering.
     side_cited_first = any(spiro.cited_first for spiro in spiro_subs)
     if side_prefixes:
-        if not side_cited_first:
+        # P-24.3.4 contracts the underlying identical hydrocarbon components.
+        # The side remains the primed component even when its replacement
+        # prefix made it alphabetically first before contraction.
+        if "spirobi[" in core_name or not side_cited_first:
             side_prefixes = _prime_replacement_prefixes_for_primed_component(core_name, side_prefixes)
-        core_name = "-".join(side_prefixes) + core_name
+        core_name = _prepend_spiro_prefixes(core_name, side_prefixes)
     if not side_cited_first:
         core_name = _prime_inline_replacement_prefixes_for_primed_component(core_name)
     return core_name, "", suffix_str
@@ -1068,15 +1094,38 @@ def unprime_inline_replacement_prefix(name: str) -> str:
     return f"{locants}-{match.group(2)}{name[match.end() :]}"
 
 
-def _format_dispiro_core(core_name: str, terminal_e: str, spiro_subs: list[SpiroAssembly]) -> str:
-    first, second = sorted(spiro_subs, key=lambda spiro: (parse_locant(spiro.parent_locant), spiro.side_parent_name))
-    first_side = _spiro_side_name(first.side_parent_name)
+def _format_dispiro_core(
+    core_name: str,
+    terminal_e: str,
+    spiro_subs: list[SpiroAssembly],
+    *,
+    parent_is_polycyclic: bool = False,
+) -> str:
+    # ``split_spiro_substituents`` has already applied P-24.6 terminal
+    # component order and assigned the corresponding prime scopes.
+    first, second = spiro_subs
+    # The first cited component is bare.  Parentheses around a locanted first
+    # component (for example ``(cyclopent-2-ene)``) are not part of P-24.6 and
+    # make the completed component list unparsable.
+    first_side = first.side_parent_name
     second_side = _spiro_side_name(second.side_parent_name)
-    core = (
-        f"dispiro[{first_side}-{_spiro_side_locant(first)},{first.parent_locant}'-"
-        f"{_spiro_side_name(unprime_inline_replacement_prefix(core_name))}-"
-        f"{second.parent_locant}',{_spiro_side_locant(second)}''-{second_side}]"
-    )
+    central = _spiro_side_name(unprime_inline_replacement_prefix(core_name))
+    if _is_dispiroter_assembly(
+        central,
+        first,
+        second,
+        parent_is_polycyclic=parent_is_polycyclic,
+    ):
+        core = (
+            f"{_spiro_side_locant(first)},{first.parent_locant}':"
+            f"{second.parent_locant}',{_spiro_side_locant(second)}''-"
+            f"dispiroter[{central}]"
+        )
+    else:
+        core = (
+            f"dispiro[{first_side}-{_spiro_side_locant(first)},{first.parent_locant}'-"
+            f"{central}-{second.parent_locant}',{_spiro_side_locant(second)}''-{second_side}]"
+        )
     side_prefixes = []
     side_suffixes = []
     side_prefixes.extend(first.side_prefixes)
@@ -1091,8 +1140,49 @@ def _format_dispiro_core(core_name: str, terminal_e: str, spiro_subs: list[Spiro
         core += _format_side_suffixes(side_suffixes)
     if side_prefixes:
         side_prefixes = _prime_replacement_prefixes_for_primed_component(core, side_prefixes)
-        core = "-".join(side_prefixes) + core
+        core = _prepend_spiro_prefixes(core, side_prefixes)
     return core
+
+
+def _prepend_spiro_prefixes(core_name: str, prefixes: list[str]) -> str:
+    """Join hoisted prefixes to a spiro core without merging adjacent locants."""
+
+    prefix = "-".join(prefixes)
+    separator = "-" if needs_hyphen(prefix, core_name) else ""
+    return f"{prefix}{separator}{core_name}"
+
+
+def _is_polycyclic_spiro_side(spiro: SpiroAssembly) -> bool:
+    parts = spiro.side_parts
+    return parts is not None and (parts.is_bicycle or parts.is_polycycle)
+
+
+def _is_spirobi_assembly(core_name: str, side: SpiroAssembly, *, parent_is_polycyclic: bool) -> bool:
+    """Whether P-24.3 contracts two identical polycyclic components."""
+
+    return (
+        parent_is_polycyclic
+        and _is_polycyclic_spiro_side(side)
+        and side.continuation is None
+        and side.side_parent_name == core_name
+    )
+
+
+def _is_dispiroter_assembly(
+    central_name: str,
+    first: SpiroAssembly,
+    second: SpiroAssembly,
+    *,
+    parent_is_polycyclic: bool,
+) -> bool:
+    """Whether P-24.4 contracts three identical polycyclic components."""
+
+    return (
+        parent_is_polycyclic
+        and _is_polycyclic_spiro_side(first)
+        and _is_polycyclic_spiro_side(second)
+        and first.side_parent_name == central_name == second.side_parent_name
+    )
 
 
 def _spiro_side_name(side_parent_name: str) -> str:
@@ -1161,11 +1251,9 @@ def _prime_inline_replacement_prefixes_for_primed_component(core_name: str) -> s
 
 
 def _spiro_names_its_components(core_name: str) -> bool:
-    """
-    Whether the spiro descriptor names its rings rather than counting them.
-    """
+    """Whether hoisted side-component prefixes require primed locants."""
 
-    return bool(re.search(r"spiro\[[^\]]*'", core_name))
+    return "spirobi[" in core_name or bool(re.search(r"spiro\[[^\]]*'", core_name))
 
 
 def _prime_side_suffixes(suffixes: tuple[tuple[str, str], ...], prime: str) -> list[tuple[str, str]]:
