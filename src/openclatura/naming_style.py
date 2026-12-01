@@ -1,9 +1,10 @@
 """Request-scoped presentation style for generated names.
 
 A style never changes which structure a name describes; it only selects
-between equivalent spellings.  ``NamingStyle()`` reproduces the engine's
-historical output byte for byte, so the default path and every benchmark built
-on it stay unchanged.
+between equivalent spellings.  ``NamingStyle()`` follows the IUPAC 2013
+enclosing-mark convention by default; the historical plain-parentheses output
+remains available through an explicit ``enclosing_marks="parentheses"``
+override.
 
 Styles act at two points:
 
@@ -51,7 +52,7 @@ class NamingStyle:
     unaffected.
     """
 
-    enclosing_marks: EnclosingMarks = "parentheses"
+    enclosing_marks: EnclosingMarks = "nested"
     thiol_prefix: ThiolPrefix = "sulfanyl"
     locant_placement: LocantPlacement = "before_suffix"
     heterocycle_names: HeterocycleNames = "retained"
@@ -70,10 +71,10 @@ class NamingStyle:
 DEFAULT_STYLE = NamingStyle()
 
 PRESETS: dict[str, NamingStyle] = {
-    # The engine's historical output.
+    # Preferred IUPAC 2013 spelling.
     "default": DEFAULT_STYLE,
     # IUPAC 2013 recommendations (P-16.5.4 enclosing-mark nesting).
-    "iupac2013": NamingStyle(enclosing_marks="nested"),
+    "iupac2013": DEFAULT_STYLE,
     # Pre-1993 spellings still common in catalogues and older literature.
     "traditional": NamingStyle(enclosing_marks="nested", thiol_prefix="mercapto", locant_placement="before_parent"),
 }

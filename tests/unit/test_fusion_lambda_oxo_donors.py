@@ -17,6 +17,7 @@ from openclatura.fusion.numbering import parent_bond_model
 from openclatura.fusion.planner import plan_fusion_parent
 from openclatura.graph_io import read_rdkit_mol
 from openclatura.molecule import Molecule
+from openclatura.naming_style import nest_enclosing_marks
 
 CASES = (
     (
@@ -108,7 +109,7 @@ def test_reported_lambda_oxo_families_keep_exact_fusion_and_local_roles(case, se
     assert {operation.parent_atom_id for operation in state.oxo_operations} == {sulfur}
     result = name_mol(graph, fusion_mode=mode, include_trace=True)
     assert result.error is None
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     # The amide-rooted 3589 parent is not itself the fused substituent.
     if case[0] == 3924:
         assert result.parent_nomenclature == "systematic_fusion"

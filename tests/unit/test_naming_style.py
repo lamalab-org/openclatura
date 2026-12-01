@@ -42,10 +42,13 @@ def test_traditional_preset(smiles, default, traditional):
     assert oc.name(smiles, style="traditional").name == traditional
 
 
-def test_iupac2013_nests_enclosing_marks():
+def test_default_and_iupac2013_nest_enclosing_marks():
     expected = "2-({1-[(3-methylbutan-2-yl)amino]-1-oxopropan-2-yl}oxy)benzoic acid"
-    assert oc.name(NESTED).name == "2-((1-((3-methylbutan-2-yl)amino)-1-oxopropan-2-yl)oxy)benzoic acid"
+    historical = "2-((1-((3-methylbutan-2-yl)amino)-1-oxopropan-2-yl)oxy)benzoic acid"
+    assert oc.name(NESTED).name == expected
     assert oc.name(NESTED, style="iupac2013").name == expected
+    assert oc.name(NESTED, enclosing_marks="parentheses").name == historical
+    assert oc.name_smiles(NESTED) == historical
 
 
 def test_default_nesting_ignores_intrinsic_von_baeyer_brackets_end_to_end():

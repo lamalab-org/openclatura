@@ -16,6 +16,7 @@ from openclatura.chalcogen_roles import (
 )
 from openclatura.charge_pair_roles import NitrogenChalcogenideKind, charge_pair_roles
 from openclatura.graph_io import read_smiles
+from openclatura.naming_style import nest_enclosing_marks
 from openclatura.perception import perceive_groups
 
 VALIDATED_CHALCOGENS = (
@@ -371,7 +372,7 @@ def test_nitrogen_chalcogenide_citation_route_preserves_whole_parent(smiles: str
 
     result = oc.name(smiles, verify_opsin=oc.opsin_available())
 
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     if oc.opsin_available():
         assert result.opsin_check is not None
         assert result.opsin_check.status == "matched"
@@ -436,7 +437,7 @@ def test_charged_chalcogen_linkage_is_not_a_neutral_peroxide():
 def test_peroxide_linkage_does_not_bypass_a_principal_group(smiles: str, expected: str):
     result = oc.name(smiles, verify_self=True)
 
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     assert result.self_audit.verdict == "confirmed", result.self_audit.reason
     if oc.opsin_available():
         check = oc.verify_with_opsin(expected, smiles, standardize_smiles=False)
@@ -589,12 +590,14 @@ def test_standard_sulfinic_acid_uses_its_data_defined_subordinate_prefix():
 
 def test_subordinate_central_hydrazide_preserves_the_distal_nitrogen_branch():
     smiles = "COC(=O)c1ccc(S(=O)(=O)NNc2ncc(C(F)(F)F)cc2Cl)cc1"
-    assert oc.name(smiles).name == ("methyl 4-(((3-chloro-5-(trifluoromethyl)pyridin-2-yl)amino)sulfamoyl)benzoate")
+    assert oc.name(smiles).name == nest_enclosing_marks(
+        "methyl 4-(((3-chloro-5-(trifluoromethyl)pyridin-2-yl)amino)sulfamoyl)benzoate"
+    )
 
 
 def test_nitrogen_chalcogenide_functional_class_defers_to_a_principal_acid():
     smiles = "O=C(O)c1ccc2c(C3CCCCC3)c(-c3ccoc3)n(CC[N+]3([S-])CCOCC3)c2c1"
-    assert oc.name(smiles).name == (
+    assert oc.name(smiles).name == nest_enclosing_marks(
         "4-(2-(6-carboxy-3-cyclohexyl-2-(furan-3-yl)-1H-indol-1-yl)ethyl)morpholin-4-ium-4-thiolate"
     )
 
@@ -610,7 +613,7 @@ def test_nitrogen_chalcogenide_functional_class_defers_to_a_principal_acid():
     ),
 )
 def test_acyl_heteroatom_links_reuse_the_established_ester_route(smiles, expected):
-    assert oc.name(smiles).name == expected
+    assert oc.name(smiles).name == nest_enclosing_marks(expected)
 
 
 @pytest.mark.parametrize(
@@ -627,7 +630,7 @@ def test_acyl_heteroatom_links_reuse_the_established_ester_route(smiles, expecte
     ),
 )
 def test_subordinate_central_linkages_use_data_defined_substitutive_prefixes(smiles, expected):
-    assert oc.name(smiles).name == expected
+    assert oc.name(smiles).name == nest_enclosing_marks(expected)
 
 
 def test_subordinate_central_ester_preserves_its_linker_element():

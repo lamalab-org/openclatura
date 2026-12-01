@@ -580,11 +580,12 @@ def spiro_component_sort_key(name: str) -> tuple[str, tuple[int, ...]]:
     quinoxaline]`` -- so neither can decide which component is cited first.
     ``1H-pyrrolo[3,2-b]pyridine`` therefore sorts under "p", not under "1".
 
-    P-14.5 compares nonitalic Roman letters first and admits locants only when
-    those fail to separate the candidates, so the key is a pair: the letters,
-    then the locants as a tie-break. The further P-24.5.3 discriminators (italic
-    fusion letters, heteroatom locants, von Baeyer descriptors) are not modelled;
-    they only matter once the Roman letters and locants both tie.
+    P-14.5 compares nonitalic Roman letters first and admits numerical
+    descriptors only when those fail to separate the candidates, so the key is
+    a pair: the letters, then the numbers as a tie-break. The further P-24.5.3
+    discriminators (italic fusion letters, heteroatom locants, von Baeyer
+    descriptors) are not modelled; they only matter once the Roman letters and
+    numbers both tie.
     """
 
     stripped = name.strip()
@@ -604,7 +605,10 @@ def spiro_component_sort_key(name: str) -> tuple[str, tuple[int, ...]]:
                 break
         else:
             break
-    return stripped.lower(), tuple(locants)
+    normalized = stripped.lower()
+    letters = "".join(char for char in normalized if char.isalpha())
+    locants.extend(int(digits) for digits in re.findall(r"\d+", normalized))
+    return letters, tuple(locants)
 
 
 def _spiro_side_is_cited_first(parts: AssemblyParts, side: SpiroAssembly) -> bool:

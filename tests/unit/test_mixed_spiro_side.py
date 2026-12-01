@@ -9,10 +9,11 @@ from openclatura.assembly_parts import AssemblyParts, SubstituentItem
 from openclatura.assembly_spiro import split_spiro_substituents
 from openclatura.fusion.model import FusionMode
 from openclatura.graph_io import read_rdkit_mol, read_smiles
+from openclatura.naming_style import nest_enclosing_marks
 from openclatura.spiro_subgraph import plan_substituted_fusion_spiro_side
 
 SMILES = "Cc1nc(N2CCC3(CC2)Cc2ncccc2[C@H]3N)c(CO)nc1Sc1ccnc(N)c1Cl"
-EXPECTED = (
+EXPECTED = nest_enclosing_marks(
     "(6-((2-amino-3-chloropyridin-4-yl)sulfanyl)-3-((5S)-5-aminospiro[6,7-dihydro-"
     "5H-cyclopenta[b]pyridine-6,4'-piperidine]-1'-yl)-5-methylpyrazin-2-yl)methanol"
 )
