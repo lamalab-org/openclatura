@@ -1,7 +1,9 @@
 import pytest
 
 import openclatura.numbering as numbering
+from openclatura.assembly_parts import SubstituentItem
 from openclatura.graph_io import read_smiles
+from openclatura.spiro_assembly import SpiroAssembly
 
 
 def _choose(mol, maps):
@@ -66,3 +68,27 @@ def test_empty_maps_still_use_normal_numbering(monkeypatch):
 
     assert _choose(mol, []) == (expected, None)
     assert len(calls) == 1
+
+
+def test_spiro_and_ordinary_substituents_share_hyphen_aware_citation_order():
+    mol = read_smiles("CC")
+    unsaturated_spiro = SubstituentItem(
+        "",
+        ["1"],
+        spiro=SpiroAssembly("1", "1", "1H-cyclohex-2-en-1-yl"),
+    )
+    saturated = SubstituentItem("cyclohexane", ["1"])
+    substituents = {0: [unsaturated_spiro], 1: [saturated]}
+
+    assert numbering._substituent_citation_name(unsaturated_spiro) == "cyclohex-2-en-1-yl"
+    assert numbering._substituent_citation_locants([0, 1], substituents) == (1, 2)
+    assert numbering._substituent_citation_locants([1, 0], substituents) == (2, 1)
+    assert numbering.number_parent(
+        mol,
+        [[0, 1]],
+        principal_carbons=set(),
+        substituent_mapping=substituents,
+        is_ring=False,
+        is_bicycle=False,
+        is_spiro=False,
+    ) == [0, 1]

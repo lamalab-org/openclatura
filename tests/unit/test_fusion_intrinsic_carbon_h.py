@@ -14,6 +14,7 @@ from openclatura.fusion.numbering import parent_bond_model
 from openclatura.fusion.planner import plan_fusion_parent
 from openclatura.fusion.registry import fusion_component_registry
 from openclatura.graph_io import read_smiles
+from openclatura.naming_style import nest_enclosing_marks
 
 CASES = (
     (
@@ -80,7 +81,7 @@ def test_exact_intrinsic_carbon_name_is_atom_order_invariant(smiles, expected, h
     mol = Chem.MolFromSmiles(smiles)
     for order in (list(range(mol.GetNumAtoms())), list(reversed(range(mol.GetNumAtoms())))):
         result = name_mol(Chem.RenumberAtoms(mol, order), fusion_mode=FusionMode.AUDITED_PIN, include_trace=True)
-        assert result.name == expected
+        assert result.name == nest_enclosing_marks(expected)
         assert result.parent_nomenclature == "systematic_fusion"
         assert result.pin_status == "confirmed"
 
@@ -95,7 +96,7 @@ def test_exact_intrinsic_carbon_name_is_atom_order_invariant(smiles, expected, h
 )
 def test_production_intrinsic_h_names_roundtrip(smiles, expected):
     result = name(smiles, verify_opsin=True)
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     assert result.opsin_check is not None and result.opsin_check.ok
 
 

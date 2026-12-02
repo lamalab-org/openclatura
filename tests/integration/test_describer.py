@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from openclatura import DescribedComponent, Description, describe
+from openclatura.naming_style import nest_enclosing_marks
 
 
 def test_describe_returns_structured_description():
@@ -196,7 +197,9 @@ def test_describe_carbonylamino_shortcut_does_not_render_carbonyl_oxygen_as_hydr
     text = str(d)
 
     # The acyl-amino chain is named as amido linkages, not the old carbonylamino shortcut.
-    assert d.name == "(2S)-2-((2S)-2-((2S)-2-amino-4-methylpentanamido)-4-methylpentanamido)-4-methylpentanoic acid"
+    assert d.name == nest_enclosing_marks(
+        "(2S)-2-((2S)-2-((2S)-2-amino-4-methylpentanamido)-4-methylpentanamido)-4-methylpentanoic acid"
+    )
     assert "carbonylamino" not in text
     # The carbonyl oxygen is part of the amido linkage, never rendered as a hydroxy substituent.
     assert "Substituent: hydroxy" not in text

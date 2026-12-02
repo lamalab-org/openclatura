@@ -81,12 +81,14 @@ import pytest
 
 from openclatura import name as name_one
 from openclatura import name_smiles
+from openclatura.naming_style import nest_enclosing_marks
 
 
 def _assert_matched(smiles: str, expected_name: str) -> None:
     result = name_one(smiles, verify_opsin=True)
     assert result.error is None, (smiles, result.error)
-    assert result.name == expected_name, (smiles, result.name, expected_name)
+    styled_expected = nest_enclosing_marks(expected_name)
+    assert result.name == styled_expected, (smiles, result.name, styled_expected)
     assert result.opsin_check is not None
     assert result.opsin_check.status == "matched", (
         smiles,

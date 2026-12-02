@@ -16,6 +16,7 @@ from openclatura.fusion.registry import fusion_component_registry
 from openclatura.graph_io import read_smiles
 from openclatura.locants import SystemLocant
 from openclatura.molecule import Molecule
+from openclatura.naming_style import nest_enclosing_marks
 
 
 def _two_carbon_h_domains():
@@ -284,7 +285,7 @@ def test_aromatic_polycomponent_parent_name_roundtrips():
     graph = Chem.MolFromSmiles(smiles)
     result = name_mol(graph, include_trace=True)
     assert result.error is None
-    assert result.name == (
+    assert result.name == nest_enclosing_marks(
         "1-(4-(methylsulfanyl)phenyl)-2-(pyrimidin-2-yl)-1H-benzo[1',2':2,3]pyrano[5,6-c]pyrrole-3,9-dione"
     )
     check = verify_with_opsin(result.name, Chem.MolToSmiles(graph), standardize_smiles=False)

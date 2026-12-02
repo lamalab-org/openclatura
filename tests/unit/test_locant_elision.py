@@ -4,6 +4,7 @@ from openclatura import DEFAULT_NAMING_ENGINE, NamingRequest, name_many, name_sm
 from openclatura.assembly_parts import AssemblyParts, PrincipalGroupItem, SubstituentItem
 from openclatura.assembly_prefixes import format_substituent_prefixes
 from openclatura.locant_elision import apply_redundant_locant_elision
+from openclatura.naming_style import nest_enclosing_marks
 
 
 def _name(smiles: str, *, trace: bool = False):
@@ -69,7 +70,7 @@ def test_simple_ring_and_chain_unsaturation_can_elide_unique_locants():
 
 def test_elided_parent_locant_keeps_required_complex_prefix_wrapper():
     assert _name("CC(C)C1CC1").name == "(propan-2-yl)cyclopropane"
-    assert _name("C#CCOC1CC1").name == "((prop-2-yn-1-yl)oxy)cyclopropane"
+    assert _name("C#CCOC1CC1").name == nest_enclosing_marks("((prop-2-yn-1-yl)oxy)cyclopropane")
 
 
 def test_unlocanted_multiplied_ligand_prefix_uses_clear_single_word():
