@@ -60,6 +60,7 @@ from __future__ import annotations
 
 from openclatura import name as name_one
 from openclatura.assembly_prefixes import _starts_with_multiplier
+from openclatura.naming_style import nest_enclosing_marks
 
 # ---------------------------------------------------------------------------
 # Fix 1: ligand citation order no longer depends on incidental parenthesis
@@ -88,7 +89,8 @@ def test_complex_ligand_no_longer_sorts_by_its_own_leading_parenthesis():
     }
     for smiles, expected in cases.items():
         result = name_one(smiles, verify_opsin=True)
-        assert result.name == expected, (smiles, result.name, expected)
+        styled_expected = nest_enclosing_marks(expected)
+        assert result.name == styled_expected, (smiles, result.name, styled_expected)
         assert result.opsin_check.status == "matched", (smiles, result.name, result.opsin_check.status)
 
 
