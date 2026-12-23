@@ -4875,7 +4875,8 @@ def test_simple_spiro_numbering_map_keeps_smaller_ring_first_and_audits_edges():
 
     assert proof is not None
     assert proof.descriptor_numbers == (2, 3)
-    assert system.paths == [list(path) for path in proof.numbering_paths]
+    assert {tuple(path) for path in system.paths} <= set(proof.numbering_paths)
+    assert all(path.index(5) + 1 == 4 for path in system.paths)
     assert all(path[2] == proof.spiro_atom for path in proof.numbering_paths)
 
     numberings = [
@@ -4922,12 +4923,12 @@ def test_simple_bicyclo_numbering_map_matches_bridge_descriptor_and_attachment_l
 
 def test_linear_polyspiro_ring_systems_use_dispiro_parent_not_partial_spiro():
     cases = {
-        "C1CC11CCC11CC1": "dispiro[2.0.2.2]octane",
-        "C1CC11COC11CC1": "7-oxadispiro[2.0.2.2]octane",
-        "C1CC2(C1)OC21CCC1": "9-oxadispiro[3.0.3.1]nonane",
-        "C1OC11CC2(CCC2)C1": "1-oxadispiro[2.1.3.1]nonane",
-        "C1CC11CC2(CC2)C1": "dispiro[2.1.2.1]octane",
-        "C1=CC2(CN2)CC12CN2": "1,7-diazadispiro[2.2.2.1]non-4-ene",
+        "C1CC11CCC11CC1": "dispiro[2.0.2^{4}.2^{3}]octane",
+        "C1CC11COC11CC1": "7-oxadispiro[2.0.2^{4}.2^{3}]octane",
+        "C1CC2(C1)OC21CCC1": "9-oxadispiro[3.0.3^{5}.1^{4}]nonane",
+        "C1OC11CC2(CCC2)C1": "1-oxadispiro[2.1.3^{5}.1^{3}]nonane",
+        "C1CC11CC2(CC2)C1": "dispiro[2.1.2^{5}.1^{3}]octane",
+        "C1=CC2(CN2)CC12CN2": "1,6-diazadispiro[2.1.2^{5}.2^{3}]non-8-ene",
     }
 
     for smiles, expected in cases.items():
@@ -4947,7 +4948,7 @@ def test_dispiro_numbering_map_audits_direct_and_non_direct_middle_segments():
         for path in direct_system.paths
     ]
 
-    assert direct_system.polycycle_descriptor == "dispiro[2.0.2.2]"
+    assert direct_system.polycycle_descriptor == "dispiro[2.0.2^{4}.2^{3}]"
     assert all(numbering.audit_ok for numbering in direct_numberings)
     assert {numbering.atom_to_locant[4] for numbering in direct_numberings} == {7}
     assert all(numbering.atom_symbols_by_locant[numbering.atom_to_locant[4]] == "O" for numbering in direct_numberings)
@@ -4960,9 +4961,9 @@ def test_dispiro_numbering_map_audits_direct_and_non_direct_middle_segments():
         for path in non_direct_system.paths
     ]
 
-    assert non_direct_system.polycycle_descriptor == "dispiro[2.1.3.1]"
+    assert non_direct_system.polycycle_descriptor == "dispiro[2.1.3^{5}.1^{3}]"
     assert all(numbering.audit_ok for numbering in non_direct_numberings)
-    assert {numbering.atom_to_locant[1] for numbering in non_direct_numberings} == {1, 2}
+    assert {numbering.atom_to_locant[1] for numbering in non_direct_numberings} == {1}
     assert all(set(numbering.bond_orders_by_locants.values()) == {1} for numbering in non_direct_numberings)
 
 

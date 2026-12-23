@@ -1,4 +1,4 @@
-"""Audited P-24.2 descriptors for three or more free spiro unions.
+"""Audited P-24.2 descriptors for two or more free spiro unions.
 
 Each biconnected block must be a simple cycle. A depth-first tour of this
 cycle tree numbers each atom once and records revisited spiro atoms as
@@ -63,13 +63,14 @@ def polyspiro_descriptor_and_numberings(
     """Return the preferred descriptor and all equivalent audited numberings.
 
     P-24.2.2/3: smallest terminal ring first, then lowest spiro locants,
-    then descriptor lengths in citation order. Heteroatoms and functional
-    groups choose among the remaining paths in the normal numbering stage.
+    then descriptor lengths in citation order, then combined heteroatom
+    locants (P-24.2.4.1.2). Functional groups choose among the remaining
+    paths in the normal numbering stage.
     """
-    if len(edges) - len(atoms) + 1 < 4:
+    if len(edges) - len(atoms) + 1 < 3:
         return None
     blocks = biconnected_edge_components(atoms, edges)
-    if len(blocks) < 4:
+    if len(blocks) < 3:
         return None
     cycles = []
     memberships = {atom: [] for atom in atoms}
@@ -149,7 +150,9 @@ def polyspiro_descriptor_and_numberings(
             reconstructed = {normalize_edge(path[a - 1], path[b - 1]) for a, b in descriptor_edges(descriptor)}
             if reconstructed != set(edges):
                 continue
-            numbering = build_ring_numbering("polyspiro", tuple(lengths), path, edges, mol)
+            numbering = build_ring_numbering(
+                "dispiro" if len(spiro) == 2 else "polyspiro", tuple(lengths), path, edges, mol
+            )
             if not numbering.audit_ok:
                 continue
             numbering = replace(numbering, spiro_locants=spiro_locants)
@@ -158,4 +161,32 @@ def polyspiro_descriptor_and_numberings(
             numberings[tuple(path)] = numbering
     if not numberings:
         return None
-    return best_descriptor, tuple(numberings.values())
+    return best_descriptor, tuple(preferred_spiro_heteroatom_numberings(mol, list(numberings.values())))
+
+
+def preferred_spiro_heteroatom_numberings(mol: Molecule, numberings: list[RingNumbering]) -> list[RingNumbering]:
+    """Apply P-24.2.4.1.2 after the hydrocarbon skeleton has been numbered.
+
+    Compare all heteroatom locants together before considering element
+    seniority. Applying only the latter gives 7-oxa-10-aza where the PIN is
+    9-oxa-6-aza: (6, 9) precedes (7, 10), regardless of oxygen seniority.
+    """
+    if not numberings:
+        return []
+    heteroatoms = {
+        atom: mol.atoms[atom].element.hw_priority or 99 for atom in numberings[0].path if not mol.atoms[atom].is_carbon
+    }
+    if not heteroatoms:
+        return numberings
+
+    def key(numbering):
+        by_element = {}
+        for atom, priority in heteroatoms.items():
+            by_element.setdefault(priority, []).append(numbering.atom_to_locant[atom])
+        return (
+            tuple(sorted(numbering.atom_to_locant[atom] for atom in heteroatoms)),
+            tuple(tuple(sorted(by_element[priority])) for priority in sorted(by_element)),
+        )
+
+    preferred = min(key(numbering) for numbering in numberings)
+    return [numbering for numbering in numberings if key(numbering) == preferred]

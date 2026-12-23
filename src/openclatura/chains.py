@@ -11,13 +11,12 @@ from .polycycle_topology import (
     bicyclo_proof,
     build_ring_numbering,
     build_von_baeyer_numbering,
-    linear_dispiro_proof,
     monospiro_proof,
     ring_system_topology,
 )
-from .polyspiro import polyspiro_descriptor_and_numberings
+from .polyspiro import polyspiro_descriptor_and_numberings, preferred_spiro_heteroatom_numberings
 from .ring_parent import RingParent
-from .ring_renderer import is_von_baeyer_descriptor, render_ring_descriptor, render_von_baeyer_descriptor
+from .ring_renderer import is_von_baeyer_descriptor, render_von_baeyer_descriptor
 from .von_baeyer import find_von_baeyer_candidates
 
 
@@ -529,153 +528,14 @@ def _von_baeyer_from_candidate(main_ring, bridges, comp_nodes, adj):
 
 
 def get_linear_dispiro_descriptor_and_paths(mol: Molecule, comp_nodes, comp_edges):
-    """Return a dispiro descriptor for linear two-spiro-center ring systems.
-
-    The general von Baeyer fallback treats these graphs as bridged polycycles
-    and may duplicate a spiro atom in the numbering path.  Linear dispiro
-    systems have two tetra-valent spiro atoms; removing them leaves two
-    terminal components attached to one spiro atom and one or two middle paths
-    between both spiro atoms.  A direct spiro-spiro bond contributes the zero
-    length middle path in descriptors such as ``dispiro[2.0.2.2]octane``.
-    """
-
-    topology = ring_system_topology(mol, set(comp_nodes), set(comp_edges))
-    proof = linear_dispiro_proof(
-        topology.atoms, topology.edges, degrees=topology.internal_degrees, spiro_atoms=topology.spiro_atoms
-    )
-    if proof is None or topology.classification != "linear_dispiro":
+    """Compatibility handoff to the common audited polyspiro engine."""
+    result = polyspiro_descriptor_and_numberings(mol, set(comp_nodes), set(comp_edges))
+    if result is None:
         return None
-
-    adj = {n: set() for n in comp_nodes}
-    for u, v in comp_edges:
-        adj[u].add(v)
-        adj[v].add(u)
-
-    s1, s2 = proof.spiro_atoms
-    non_spiro = set(comp_nodes) - {s1, s2}
-    components = []
-    seen = set()
-    for node in sorted(non_spiro):
-        if node in seen:
-            continue
-        queue = [node]
-        seen.add(node)
-        comp = set()
-        while queue:
-            current = queue.pop(0)
-            comp.add(current)
-            for neighbor in adj[current]:
-                if neighbor in non_spiro and neighbor not in seen:
-                    seen.add(neighbor)
-                    queue.append(neighbor)
-        attachments = {neighbor for atom in comp for neighbor in adj[atom] if neighbor in {s1, s2}}
-        components.append((comp, attachments))
-
-    terminal = [(comp, next(iter(attachments))) for comp, attachments in components if len(attachments) == 1]
-    middle = [comp for comp, attachments in components if attachments == {s1, s2}]
-    has_direct_middle = s2 in adj[s1]
-    if len(terminal) != 2 or len(middle) + int(has_direct_middle) != 2:
+    descriptor, numberings = result
+    if numberings[0].kind != "dispiro":
         return None
-
-    terminal.sort(key=lambda item: _terminal_dispiro_sort_key(mol, item[0]))
-    first_terminal, first_spiro = terminal[0]
-    second_terminal, second_spiro = terminal[1]
-    if first_spiro == second_spiro:
-        return None
-    middle_nonzero = middle[0] if middle else set()
-    extra_middle = middle[1] if len(middle) > 1 else set()
-
-    descriptor_numbers = [
-        len(first_terminal),
-        0 if has_direct_middle else len(middle[0]),
-        len(second_terminal),
-        len(middle_nonzero) if has_direct_middle else len(middle[1]),
-    ]
-    descriptor = render_ring_descriptor("dispiro", tuple(descriptor_numbers))
-
-    first_path = _component_path_between_spiro_neighbors(first_terminal, first_spiro, adj)
-    middle_path = _component_path_between_centers(middle_nonzero, first_spiro, second_spiro, adj)
-    second_path = _component_path_between_spiro_neighbors(second_terminal, second_spiro, adj)
-    extra_middle_path = _component_path_between_centers(extra_middle, first_spiro, second_spiro, adj)
-    paths = []
-    for oriented_first in (first_path, list(reversed(first_path))):
-        for oriented_second in (second_path, list(reversed(second_path))):
-            if has_direct_middle:
-                path = (
-                    list(oriented_first)
-                    + [first_spiro, second_spiro]
-                    + list(oriented_second)
-                    + list(reversed(middle_path))
-                )
-            else:
-                path = (
-                    list(oriented_first)
-                    + [first_spiro]
-                    + list(middle_path)
-                    + [second_spiro]
-                    + list(oriented_second)
-                    + list(reversed(extra_middle_path))
-                )
-            numbering = build_ring_numbering("dispiro", tuple(descriptor_numbers), tuple(path), set(comp_edges), mol)
-            if numbering.audit_ok:
-                paths.append(path)
-    paths = _dedupe_numbering_paths(paths)
-    if not paths:
-        return None
-    return descriptor, paths
-
-
-def _terminal_dispiro_sort_key(mol: Molecule, component: set[int]) -> tuple:
-    """Order the two terminal rings the way P-24.2.4.1.1 numbers them.
-
-    Numbering starts in the smaller terminal ring, at the atom next to its
-    spiro atom, so the smaller component sorts first. This used to sort on
-    the negated size, which began the numbering in the larger ring and moved
-    every locant in the name with it.
-    """
-
-    hetero_positions = [idx for idx in component if mol.atoms[idx].symbol != "C"]
-    return (0 if hetero_positions else 1, len(component), sorted(component))
-
-
-def _component_path_between_spiro_neighbors(
-    component: set[int], spiro_atom: int, adj: dict[int, set[int]]
-) -> list[int]:
-    endpoints = sorted(atom for atom in component if spiro_atom in adj[atom])
-    if len(endpoints) < 2:
-        return sorted(component)
-    return _shortest_component_path(endpoints[0], endpoints[1], component, adj)
-
-
-def _component_path_between_centers(
-    component: set[int], first_spiro: int, second_spiro: int, adj: dict[int, set[int]]
-) -> list[int]:
-    if not component:
-        return []
-    starts = sorted(atom for atom in component if first_spiro in adj[atom])
-    ends = {atom for atom in component if second_spiro in adj[atom]}
-    if not starts or not ends:
-        return sorted(component)
-    for start in starts:
-        for end in sorted(ends):
-            path = _shortest_component_path(start, end, component, adj)
-            if path:
-                return path
-    return sorted(component)
-
-
-def _shortest_component_path(start: int, end: int, component: set[int], adj: dict[int, set[int]]) -> list[int]:
-    queue = [(start, [start])]
-    seen = {start}
-    while queue:
-        current, path = queue.pop(0)
-        if current == end:
-            return path
-        for neighbor in sorted(adj[current]):
-            if neighbor in component and neighbor not in seen:
-                seen.add(neighbor)
-                queue.append((neighbor, path + [neighbor]))
-    return [start]
+    return descriptor, [list(numbering.path) for numbering in numberings]
 
 
 def _cyclic_atoms_within(mol: Molecule, valid_nodes: set[int]) -> set[int]:
@@ -778,7 +638,9 @@ def find_all_carbon_paths(mol: Molecule, exclude_atoms: set[int] = None) -> list
     return unique_paths
 
 
-def find_ring_systems(mol: Molecule, exclude_atoms: set[int] = None) -> list[RingSystem]:
+def find_ring_systems(
+    mol: Molecule, exclude_atoms: set[int] = None, *, separate_spiro_components: bool = False
+) -> list[RingSystem]:
     from .rules import retained as retained_rules
 
     if exclude_atoms is None:
@@ -830,7 +692,19 @@ def find_ring_systems(mol: Molecule, exclude_atoms: set[int] = None) -> list[Rin
     if not blocks:
         return []
 
-    changed = True
+    # Mixed assemblies cite each fused/bridged or monocyclic component by
+    # its own name (P-24.5/6). Do not absorb their monocyclic arms into a
+    # partial von Baeyer parent merely because two spiro atoms are present.
+    mixed_atoms = set().union(*(block["nodes"] for block in blocks if not block["is_monocycle"]))
+    expanded = True
+    while expanded:
+        expanded = False
+        for block in blocks:
+            if mixed_atoms & block["nodes"] and not block["nodes"] <= mixed_atoms:
+                mixed_atoms.update(block["nodes"])
+                expanded = True
+
+    changed = not separate_spiro_components
     while changed:
         changed = False
         new_blocks = []
@@ -844,7 +718,7 @@ def find_ring_systems(mol: Molecule, exclude_atoms: set[int] = None) -> list[Rin
                 should_merge = (len(shared) == 1 and b1["is_monocycle"] and b2["is_monocycle"]) or (
                     shared and _has_multiple_spiro_centers(merged_nodes, merged_edges)
                 )
-                if should_merge:
+                if should_merge and not (merged_nodes & mixed_atoms):
                     blocks[i] = {"nodes": merged_nodes, "edges": merged_edges, "is_monocycle": False}
                     merged = True
                     changed = True
@@ -1027,7 +901,7 @@ def find_ring_systems(mol: Molecule, exclude_atoms: set[int] = None) -> list[Rin
                         )
                     )
 
-    return merge_polyspiro_ring_systems(mol, systems)
+    return systems if separate_spiro_components else merge_polyspiro_ring_systems(mol, systems)
 
 
 def _confirmed_fusion_numbering_paths(mol: Molecule, atoms: set[int]) -> list[list[int]]:
@@ -1102,25 +976,7 @@ def merge_polyspiro_ring_systems(mol: Molecule, systems: list[RingSystem]) -> li
         if polyspiro is not None:
             result.append(polyspiro)
             continue
-        dispiro = get_linear_dispiro_descriptor_and_paths(mol, union_atoms, union_edges)
-        if dispiro is None:
-            result.extend(systems[group_idx] for group_idx in sorted(group_indexes))
-            continue
-        descriptor, paths = dispiro
-        result.append(
-            RingSystem(
-                atoms=union_atoms,
-                is_polycycle=True,
-                paths=paths,
-                polycycle_descriptor=descriptor,
-                ring_parent=RingParent.from_paths(
-                    kind="dispiro",
-                    atoms=union_atoms,
-                    descriptor=descriptor,
-                    paths=paths,
-                ),
-            )
-        )
+        result.extend(systems[group_idx] for group_idx in sorted(group_indexes))
     return result
 
 
@@ -1136,7 +992,7 @@ def _proven_polyspiro_system(mol: Molecule, atoms: set[int], edges: set[tuple[in
         paths=paths,
         polycycle_descriptor=descriptor,
         ring_parent=RingParent.from_numberings(
-            kind="polyspiro",
+            kind=numberings[0].kind,
             atoms=atoms,
             descriptor=descriptor,
             descriptor_numbers=numberings[0].descriptor_numbers,
@@ -1159,6 +1015,7 @@ def _proven_monospiro_or_bicyclo_system(
         numberings = _audited_ring_numberings(
             mol, "spiro", spiro.descriptor_numbers, spiro.numbering_paths, topology.edges
         )
+        numberings = preferred_spiro_heteroatom_numberings(mol, numberings)
         if not numberings:
             return None
         paths = _dedupe_numbering_paths([list(numbering.path) for numbering in numberings])

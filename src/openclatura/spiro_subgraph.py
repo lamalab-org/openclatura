@@ -61,8 +61,10 @@ def plan_graph_spiro_side(
 ) -> SpiroAssembly | None:
     """Project one shared component pipeline with junction-aware numbering."""
     from .assembly_spiro import spiro_assembly_from_parts
+    from .chains import find_ring_systems
     from .component_namer import name_component
-    from .namer import _assemble_parent_name, _select_subgraph_parent, _spiro_subgraph_assembly, name_subgraph
+    from .namer import _assemble_parent_name, _spiro_subgraph_assembly, name_subgraph
+    from .parent_selection import select_principal_parent
 
     if junction not in side_atoms:
         return None
@@ -71,7 +73,10 @@ def plan_graph_spiro_side(
     render_parent: Callable[[AssemblyParts], str] | None = None
 
     def select_parent(component_mol, exclude_atoms, principal_atoms):
-        return _select_subgraph_parent(component_mol, junction, set(component_mol.atoms), exclude_atoms)
+        systems = find_ring_systems(component_mol, exclude_atoms, separate_spiro_components=True)
+        candidates = [system for system in systems if junction in system.atoms]
+        selection = select_principal_parent(component_mol, [], candidates, [junction])
+        return selection.with_fixed_start(selection.requires_fixed_substituent_start) if selection else None
 
     def plan_parent(component_mol, selection, intent, substituents, **options):
         return _plan_spiro_parent(

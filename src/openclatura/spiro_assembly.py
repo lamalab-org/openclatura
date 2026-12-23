@@ -26,3 +26,5 @@ class SpiroAssembly:
     # component also has.
     cited_first: bool = False
     continuation: "SpiroAssembly | None" = None
+    # Scope of the preceding component in a flattened linear assembly.
+    parent_prime: str = ""
