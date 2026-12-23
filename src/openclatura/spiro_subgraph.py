@@ -33,6 +33,38 @@ def _plan_spiro_parent(mol, selection, intent, substituents, *, junction, requir
             raise _UnavailableSpiroParent
         return build_parent_assembly_plan(mol, selection, intent, substituents, parent_hydride=proof.parent.hydride)
 
+    # A spiro atom may carry the relocated indicated hydrogen of the isolated
+    # retained hydride. Preserve that audited identity before fusion fallback.
+    if not parent_options.get("retained_name"):
+        import re
+
+        from .retained_graph_templates import match_retained_graph_templates
+        from .rules.retained import parent_metadata
+
+        matches = [
+            match
+            for match in match_retained_graph_templates(
+                mol, core, allow_nonaromatic=True, allow_relocated_indicated_h=True
+            )
+            if match.indicated_h and all(match.locant_to_atom[locant] == junction for locant in match.indicated_h)
+        ]
+        if matches:
+            first = matches[0]
+            base = re.sub(r"^(?:\d+[a-z]?H,)*\d+[a-z]?H-", "", first.template.name)
+            name = ",".join(locant + "H" for locant in first.indicated_h) + "-" + base
+            metadata = parent_metadata(first.template.name)
+            if metadata is not None:
+                metadata = replace(metadata, default_indicated_h=first.indicated_h, relocated_indicated_h=True)
+            parent_options.update(
+                retained_name=name,
+                locant_maps=[
+                    m.atom_to_locant
+                    for m in matches
+                    if m.template.name == first.template.name and m.indicated_h == first.indicated_h
+                ],
+                retained_parent_metadata=metadata,
+            )
+
     # The junction outranks detachable groups. Include the latter in the
     # tie-break without adding fictitious substituents to the assembled parts.
     numbering_substituents = {atom: list(items) for atom, items in substituents.items()}
@@ -198,7 +230,8 @@ def _has_retained_fused_parent(mol: Molecule, core: set[int]) -> bool:
     from .retained_fused_templates import match_retained_graph_templates
 
     return any(
-        "[" not in match.template.name for match in match_retained_graph_templates(mol, core, allow_nonaromatic=True)
+        "[" not in match.template.name
+        for match in match_retained_graph_templates(mol, core, allow_nonaromatic=True, allow_relocated_indicated_h=True)
     )
 
 

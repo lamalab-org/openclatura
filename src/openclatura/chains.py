@@ -692,6 +692,10 @@ def find_ring_systems(
     if not blocks:
         return []
 
+    from .branched_spiro import collapse_monocyclic_spiro_units
+
+    blocks = collapse_monocyclic_spiro_units(mol, blocks, discover=not separate_spiro_components)
+
     # Mixed assemblies cite each fused/bridged or monocyclic component by
     # its own name (P-24.5/6). Do not absorb their monocyclic arms into a
     # partial von Baeyer parent merely because two spiro atoms are present.

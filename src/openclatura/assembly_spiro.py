@@ -12,7 +12,7 @@ from .locants import parse_locant
 from .name_operations import HydroOperation
 from .nomenclature import RULES
 from .rules import elements, elision, multipliers, stems
-from .spiro_assembly import SpiroAssembly
+from .spiro_assembly import SpiroAssembly, spiro_children
 from .token_grammar import lexical_token_spans
 
 SPIRO_SUBSTITUENT_RE = re.compile(r"^\[SPIRO\]-(\d+)-(.*)$")
@@ -400,9 +400,9 @@ def spiro_assembly_from_parts(
     nested = [item.spiro for item in parts.substituents if item.spiro is not None]
     continuation = None
     if nested:
-        if len(nested) != 1 or not _valid_spiro_path(parts, nested, incoming=junction_locant):
+        if not _valid_spiro_tree(parts, nested, incoming=junction_locant):
             return None
-        continuation = nested[0]
+        continuation = nested[0] if len(nested) == 1 else None
     if group is not None and (
         group.key not in {"ketone", "alcohol"}
         or parts.principal_suffix_modifiers
@@ -481,6 +481,7 @@ def spiro_assembly_from_parts(
         side_substituents=substituents,
         side_parts=parts,
         continuation=continuation,
+        branches=tuple(nested) if len(nested) > 1 else (),
     )
 
 
@@ -508,9 +509,10 @@ def split_spiro_substituents(parts: AssemblyParts) -> list[SpiroAssembly]:
             )
         else:
             normal_subs.append(sub)
+    branched = len(spiro_subs) > 2 or any(side.branches for side in _spiro_sides_in_order(spiro_subs))
     extended = any(side.continuation for side in spiro_subs)
-    if len(spiro_subs) > 2 or (extended and not _valid_spiro_path(parts, spiro_subs)):
-        raise ValueError("spiro assembly requires a graph-numbered, nonoverlapping component path")
+    if (branched or extended) and not _valid_spiro_tree(parts, spiro_subs):
+        raise ValueError("spiro assembly requires a graph-numbered, nonoverlapping component tree")
     parts.substituents = normal_subs
     if spiro_subs:
         _retire_parent_junction_indicated_hydrogen(parts, {side.parent_locant for side in spiro_subs})
@@ -518,7 +520,11 @@ def split_spiro_substituents(parts: AssemblyParts) -> list[SpiroAssembly]:
         _scope_spiro_oxo_hydrogens(parts, {side.parent_locant for side in spiro_subs})
         _project_locanted_hw_component(parts)
         spiro_subs = [_deduplicate_shared_replacements(parts, side) for side in spiro_subs]
-    if extended:
+    if branched:
+        from .branched_spiro import scope_branched_spiro
+
+        spiro_subs = scope_branched_spiro(parts, spiro_subs)
+    elif extended:
         spiro_subs = _scope_spiro_path(parts, spiro_subs)
     elif len(spiro_subs) == 2:
         # P-24.6 starts an unbranched polyspiro name at the alphabetically
@@ -633,34 +639,33 @@ def _spiro_side_is_cited_first(parts: AssemblyParts, side: SpiroAssembly) -> boo
 
 def _spiro_sides_in_order(sides: list[SpiroAssembly]) -> list[SpiroAssembly]:
     result = []
-    for side in sides:
-        while side is not None:
-            result.append(side)
-            side = side.continuation
+    pending = list(reversed(sides))
+    while pending:
+        side = pending.pop()
+        result.append(side)
+        pending.extend(reversed(spiro_children(side)))
     return result
 
 
-def _valid_spiro_path(parts: AssemblyParts, sides: list[SpiroAssembly], *, incoming: str | None = None) -> bool:
-    """Prove adjacent single-atom joins and disjoint nonadjacent components."""
-    if len(sides) > 2 or len({side.parent_locant for side in sides}) != len(sides):
-        return False
-    if incoming is not None and any(side.parent_locant == incoming for side in sides):
-        return False
+def _valid_spiro_tree(parts: AssemblyParts, sides: list[SpiroAssembly], *, incoming: str | None = None) -> bool:
+    """Prove single-atom joins, unique junctions and disjoint nonneighbors."""
     if set(parts.parent_atom_ids_by_locant.values()) != parts.parent_atom_ids or len(
         parts.parent_atom_ids_by_locant
     ) != len(parts.parent_atom_ids):
         return False
     seen = set(parts.parent_atom_ids)
-    for side in sides:
-        previous = parts
-        previous_join = incoming
-        while side is not None:
+    pending = [(parts, sides, incoming)]
+    while pending:
+        previous, children, entry = pending.pop()
+        joins = [child.parent_locant for child in children]
+        if len(set(joins)) != len(joins) or entry in joins:
+            return False
+        for side in children:
             child = side.side_parts
             shared = previous.parent_atom_ids_by_locant.get(side.parent_locant)
             if (
                 child is None
                 or shared is None
-                or side.parent_locant == previous_join
                 or child.parent_atom_ids_by_locant.get(side.side_locant) != shared
                 or child.parent_atom_ids & seen != {shared}
                 or set(child.parent_atom_ids_by_locant.values()) != child.parent_atom_ids
@@ -668,8 +673,7 @@ def _valid_spiro_path(parts: AssemblyParts, sides: list[SpiroAssembly], *, incom
             ):
                 return False
             seen.update(child.parent_atom_ids)
-            previous, previous_join = child, side.side_locant
-            side = side.continuation
+            pending.append((child, spiro_children(side), side.side_locant))
     return True
 
 
@@ -913,6 +917,7 @@ def _hoist_side_substituent_prefixes(parts: AssemblyParts, spiro: SpiroAssembly)
             spiro,
             side_prefixes=tuple(_reprime_side_prefixes(_side_replacement_prefixes(spiro.side_parts), spiro.side_prime)),
             continuation=continuation,
+            branches=tuple(_hoist_side_substituent_prefixes(parts, branch) for branch in spiro.branches),
         )
     for prefix in spiro.side_prefixes:
         for locants, name in _split_side_prefix_run(prefix):
@@ -1064,6 +1069,10 @@ def format_spiro_core(
     if not spiro_subs:
         return stem_str + unsat_str + terminal_e, terminal_e, suffix_str
     core_name = stem_str + unsat_str + ("" if stem_str.endswith("ium") else parent_terminal_e)
+    if spiro_subs[0].tree_layout is not None:
+        from .branched_spiro import format_branched_spiro
+
+        return format_branched_spiro(core_name, terminal_e, suffix_str, spiro_subs)
     if any(side.continuation for side in spiro_subs):
         return _format_spiro_path(core_name, terminal_e, suffix_str, spiro_subs)
     if len(spiro_subs) == 2 and not core_name.startswith("spiro["):

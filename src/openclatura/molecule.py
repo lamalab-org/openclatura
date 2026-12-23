@@ -173,6 +173,7 @@ class Molecule:
         self.accurate_cip: dict[int, str] = {}
         self.legacy_cip: dict[int, str] = {}
         self.substituted_symbols: frozenset[int] = frozenset()
+        self.spiro_component_units: tuple[frozenset[int], ...] = ()
 
     def _invalidate_graph_caches(self) -> None:
         """Invalidate every value derived from atom or bond chemistry."""
@@ -323,6 +324,9 @@ class Molecule:
                         in_small_ring=bond.in_small_ring,
                         cip=bond.cip,
                     )
+        fragment.spiro_component_units = tuple(
+            unit for unit in self.spiro_component_units if unit <= fragment.atoms.keys()
+        )
         fragment.accurate_cip = {idx: value for idx, value in self.accurate_cip.items() if idx in fragment.atoms}
         fragment.legacy_cip = {idx: value for idx, value in self.legacy_cip.items() if idx in fragment.atoms}
         fragment.substituted_symbols = frozenset(
