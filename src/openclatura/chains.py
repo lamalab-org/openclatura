@@ -15,6 +15,7 @@ from .polycycle_topology import (
     monospiro_proof,
     ring_system_topology,
 )
+from .polyspiro import polyspiro_descriptor_and_numberings
 from .ring_parent import RingParent
 from .ring_renderer import is_von_baeyer_descriptor, render_ring_descriptor, render_von_baeyer_descriptor
 from .von_baeyer import find_von_baeyer_candidates
@@ -864,6 +865,11 @@ def find_ring_systems(mol: Molecule, exclude_atoms: set[int] = None) -> list[Rin
 
         V, E = len(comp_nodes), len(comp_edges)
 
+        polyspiro = _proven_polyspiro_system(mol, comp_nodes, comp_edges)
+        if polyspiro is not None:
+            systems.append(polyspiro)
+            continue
+
         if E >= V + 2:
             # A block-local retained graph remains senior to a generated
             # fusion name. This second retained lookup matters when the
@@ -1092,6 +1098,10 @@ def merge_polyspiro_ring_systems(mol: Molecule, systems: list[RingSystem]) -> li
         if not _has_multiple_spiro_centers(union_atoms, union_edges):
             result.extend(systems[group_idx] for group_idx in sorted(group_indexes))
             continue
+        polyspiro = _proven_polyspiro_system(mol, union_atoms, union_edges)
+        if polyspiro is not None:
+            result.append(polyspiro)
+            continue
         dispiro = get_linear_dispiro_descriptor_and_paths(mol, union_atoms, union_edges)
         if dispiro is None:
             result.extend(systems[group_idx] for group_idx in sorted(group_indexes))
@@ -1112,6 +1122,28 @@ def merge_polyspiro_ring_systems(mol: Molecule, systems: list[RingSystem]) -> li
             )
         )
     return result
+
+
+def _proven_polyspiro_system(mol: Molecule, atoms: set[int], edges: set[tuple[int, int]]) -> RingSystem | None:
+    result = polyspiro_descriptor_and_numberings(mol, atoms, edges)
+    if result is None:
+        return None
+    descriptor, numberings = result
+    paths = [list(numbering.path) for numbering in numberings]
+    return RingSystem(
+        atoms=set(atoms),
+        is_polycycle=True,
+        paths=paths,
+        polycycle_descriptor=descriptor,
+        ring_parent=RingParent.from_numberings(
+            kind="polyspiro",
+            atoms=atoms,
+            descriptor=descriptor,
+            descriptor_numbers=numberings[0].descriptor_numbers,
+            numberings=numberings,
+            selected_path=paths[0],
+        ),
+    )
 
 
 def _proven_monospiro_or_bicyclo_system(

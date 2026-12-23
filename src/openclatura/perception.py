@@ -858,7 +858,20 @@ def _builtin_perceive_groups(mol: Molecule) -> list[PerceivedGroup]:
             and ligand.element is not Chalcogen.OXYGEN
             and not _is_charge_separated_chalcogen_bond(mol, center, ligand)
         )
-        if not mol.atoms[center].is_carbon and not noncarbon_anion:
+        # A hydroxy group on a skeletal ring nitrogen can be the principal
+        # suffix (e.g. aziridin-1-ol), just as one on a ring carbon can.
+        # Acyclic hydroxylamines and charge-separated N-oxides retain their
+        # own parent/group routes.
+        ring_n_hydroxy = (
+            center in cyclic_atoms
+            and mol.atoms[center].symbol == "N"
+            and mol.atoms[center].charge == 0
+            and ligand.element is Chalcogen.OXYGEN
+            and atom.charge == 0
+            and atom.total_h_count == 1
+            and ligand.role is ChalcogenLigandRole.HYDROGEN_BEARING
+        )
+        if not mol.atoms[center].is_carbon and not noncarbon_anion and not ring_n_hydroxy:
             continue
         derivative = DerivativeKind.ANION if atom.charge < 0 else DerivativeKind.ALCOHOL
         key = simple_group_key(FunctionalFamily.HYDROXY, derivative, ligand.element)
