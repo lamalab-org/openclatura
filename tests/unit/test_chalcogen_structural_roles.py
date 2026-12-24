@@ -5,6 +5,7 @@ import pytest
 import openclatura as oc
 from openclatura.chalcogen_roles import AcylLeavingGroup, Chalcogen, DerivativeKind, FunctionalFamily
 from openclatura.graph_io import read_smiles
+from openclatura.naming_style import nest_enclosing_marks
 from openclatura.perception import perceive_groups
 
 
@@ -110,7 +111,7 @@ def test_cyclic_imide_route_outranks_nitrile_without_replacing_member_suffixes(s
 
 def test_cyclic_imide_route_remains_below_a_carboxylic_ester():
     smiles = "CCOC(=O)C12CC(C1)[S@](=O)(=NC(=O)CN1C(=O)NC(C)(C)C1=O)C2"
-    assert oc.name(smiles).name == (
+    assert oc.name(smiles).name == nest_enclosing_marks(
         "ethyl (2S)-2-((2-(4,4-dimethyl-2,5-dioxoimidazolidin-1-yl)acetyl)imino)-2-oxo-"
         "2lambda^6-thiabicyclo[2.1.1]hexane-4-carboxylate"
     )
@@ -130,7 +131,7 @@ def test_cyclic_imide_route_remains_below_a_carboxylic_ester():
     ),
 )
 def test_cyclic_imide_route_remains_below_independent_more_senior_groups(smiles: str, expected: str):
-    assert oc.name(smiles).name == expected
+    assert oc.name(smiles).name == nest_enclosing_marks(expected)
 
 
 @pytest.mark.parametrize(

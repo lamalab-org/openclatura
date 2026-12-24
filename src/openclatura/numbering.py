@@ -264,10 +264,11 @@ def number_parent(
 def _substituent_citation_name(item) -> str:
     """Return a prefix's alphanumerical sort key, per P-14.5.2.
 
-    Alphanumerical order compares the complete prefix letter by letter and
-    ignores enclosing marks and locants. Comparing the rendered prefix instead
-    would sort "((5-ethylthiophen-2-yl)methyl)" ahead of "bromo", because its
-    bracket precedes every letter.
+    Spiro sides and ordinary substituents use the same normalized rendered-name
+    comparison. This removes enclosing marks and leading locants or descriptors
+    while preserving internal hyphens that participate in alphanumerical order.
+    In particular, the indicated-H locant of a spiro side cannot decide its
+    citation order.
     """
 
     spiro = getattr(item, "spiro", None)
@@ -277,7 +278,7 @@ def _substituent_citation_name(item) -> str:
     # carried by the structured assembly object, so include that component name
     # in the ordinary citation-order tie-break.
     name = str(spiro.side_parent_name if spiro is not None else getattr(item, "name", item) or "")
-    return "".join(char for char in name.lower() if char.isalpha())
+    return _substituent_sort_key(name)
 
 
 def choose_parent_numbering(
@@ -560,13 +561,7 @@ def _substituent_citation_locants(
             continue
         locant = oriented_path.index(idx) + 1
         for item in substituent_mapping[idx]:
-            spiro = getattr(item, "spiro", None)
-            if spiro is not None:
-                sort_key = _substituent_citation_name(item)
-            else:
-                name = item.name if hasattr(item, "name") else item
-                sort_key = _substituent_sort_key(name)
-            alpha_list.append((sort_key, locant))
+            alpha_list.append((_substituent_citation_name(item), locant))
     alpha_list.sort(key=lambda item: item[0])
     return tuple(locant for _, locant in alpha_list)
 

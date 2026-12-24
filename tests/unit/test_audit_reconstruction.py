@@ -14,6 +14,7 @@ import openclatura.component_namer as component_namer
 from openclatura.audit import ReconstructionAudit, audit_component_reconstruction, self_audit
 from openclatura.audit.relative_stereo import ring_face_relation
 from openclatura.audit.substituent_reconstruction import resolve_fragment_mol
+from openclatura.naming_style import nest_enclosing_marks
 
 
 def _canonical(mol) -> str | None:
@@ -773,7 +774,7 @@ def test_self_audit_abstains_on_unmodelled(smiles):
 )
 def test_self_audit_confirms_saturated_mancude_parents(smiles, expected_name):
     result = oc.name(smiles, verify_self=True)
-    assert result.name == expected_name
+    assert result.name == nest_enclosing_marks(expected_name)
     assert result.self_audit is not None
     assert result.self_audit.verdict == "confirmed", result.self_audit.reason
 

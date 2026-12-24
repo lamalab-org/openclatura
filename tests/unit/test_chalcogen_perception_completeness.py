@@ -3,6 +3,7 @@
 import openclatura as oc
 from openclatura.chalcogen_roles import DerivativeKind, FunctionalFamily
 from openclatura.graph_io import read_smiles
+from openclatura.naming_style import nest_enclosing_marks
 from openclatura.perception import perceive_groups
 
 
@@ -25,7 +26,7 @@ def test_unregistered_heteroatom_acyl_link_does_not_claim_an_ester_route():
     descriptors = _descriptors("NSC(=S)N1CCCCC1")
 
     assert not any(descriptor.derivative is DerivativeKind.ESTER for descriptor in descriptors)
-    assert oc.name("NSC(=S)N1CCCCC1").name == "1-((aminosulfanyl)(thioxo)methyl)piperidine"
+    assert oc.name("NSC(=S)N1CCCCC1").name == nest_enclosing_marks("1-((aminosulfanyl)(thioxo)methyl)piperidine")
 
 
 def test_chalcogen_chain_does_not_override_a_colocated_carbamate():
@@ -59,7 +60,7 @@ def test_hydrogen_bearing_acyl_ligand_keeps_acid_priority_over_nitrogen():
 
 
 def test_heteroatom_link_is_an_ester_only_when_the_center_is_a_carbamate():
-    assert oc.name("C#CCC(=O)ON(C)C(=O)CCC").name == "N-((but-3-ynoyl)oxy)-N-methylbutanamide"
+    assert oc.name("C#CCC(=O)ON(C)C(=O)CCC").name == nest_enclosing_marks("N-((but-3-ynoyl)oxy)-N-methylbutanamide")
     assert oc.name("CN(C)C(=O)ONC(=O)c1ccccc1").name == "benzamido dimethylcarbamate"
 
 

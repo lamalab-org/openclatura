@@ -87,6 +87,7 @@ from openclatura.namer import (
 )
 from openclatura.naming_audit import UnnamedAtomError, assert_component_fully_named, audit_charge_pair_templates
 from openclatura.naming_data import namer_rules
+from openclatura.naming_style import nest_enclosing_marks
 from openclatura.nitrogen_roles import (
     azine_roles,
     nitrogen_chain_roles,
@@ -2344,7 +2345,7 @@ def test_nitro_perception_requires_a_hydrogen_free_nitrogen(smiles: str, is_nitr
 def test_retained_tricyclic_locants(smiles: str, expected: str):
     import openclatura as oc
 
-    assert oc.name(smiles).name == expected
+    assert oc.name(smiles).name == nest_enclosing_marks(expected)
 
 
 @pytest.mark.parametrize(

@@ -25,6 +25,7 @@ from openclatura.fusion.planner import plan_fusion_parent
 from openclatura.fusion.registry import fusion_component_registry
 from openclatura.graph_io import read_smiles
 from openclatura.molecule import Molecule, OperationClass
+from openclatura.naming_style import nest_enclosing_marks
 
 SYSTEMATIC_FUSION_CASES = json.loads(
     (Path(__file__).parents[1] / "data" / "systematic_fusion_cases.json").read_text(encoding="utf-8")
@@ -263,7 +264,7 @@ def test_audited_pin_composes_intrinsic_carbon_h_and_spiro_oxo(smiles, expected)
     """Completed-system operations also survive ester and spiro wrappers."""
     result = name(smiles, fusion_mode=FusionMode.AUDITED_PIN, verify_opsin=True, include_trace=True)
 
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     assert result.opsin_check is not None and result.opsin_check.status == "matched"
     assert Chem.MolToSmiles(Chem.MolFromSmiles(result.opsin_check.opsin_smiles)) == Chem.MolToSmiles(
         Chem.MolFromSmiles(smiles)
@@ -286,7 +287,7 @@ def test_intrinsic_h_parent_state_replaces_von_baeyer_fallback(smiles, expected)
     mol = Chem.MolFromSmiles(smiles)
     reversed_mol = Chem.RenumberAtoms(mol, list(reversed(range(mol.GetNumAtoms()))))
     for result in (name(smiles, verify_opsin=True), name_mol(reversed_mol, verify_opsin=True)):
-        assert result.name == expected
+        assert result.name == nest_enclosing_marks(expected)
         assert result.parent_nomenclature == "systematic_fusion"
         assert result.pin_status == "confirmed"
         assert result.opsin_check is not None and result.opsin_check.status == "matched"
@@ -331,7 +332,7 @@ def test_higher_order_fusion_composes_completed_hydro_and_oxo_operations():
 
     result = name(smiles, fusion_mode=FusionMode.AUDITED_PIN, verify_opsin=True, include_trace=True)
 
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     assert result.parent_nomenclature == "systematic_fusion"
     assert result.opsin_check is not None and result.opsin_check.status == "matched"
     check = verify_with_opsin(result.name, smiles, standardize_smiles=False)
@@ -410,7 +411,7 @@ def test_higher_order_component_indicated_hydrogen_composition_roundtrips(order,
 
     result = name_mol(rd_mol, fusion_mode=FusionMode.AUDITED_PIN, include_trace=True, verify_self=True)
 
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     assert result.parent_nomenclature == "systematic_fusion"
     assert result.self_audit is not None and result.self_audit.verdict == "confirmed"
     selected = next(step for step in result.decisions if step.decision == "selected audited systematic fusion parent")

@@ -4,6 +4,7 @@ import pytest
 from rdkit import Chem
 
 from openclatura import FusionMode, name, name_mol, opsin_available
+from openclatura.naming_style import nest_enclosing_marks
 
 
 @pytest.mark.opsin
@@ -29,7 +30,7 @@ def test_charged_hydro_fusion_roundtrips_after_atom_reordering(smiles, expected)
         name_mol(reordered, fusion_mode=FusionMode.AUDITED_PIN, verify_opsin=True),
     )
     for result in results:
-        assert result.name == expected
+        assert result.name == nest_enclosing_marks(expected)
         assert result.opsin_check is not None and result.opsin_check.status == "matched"
 
 

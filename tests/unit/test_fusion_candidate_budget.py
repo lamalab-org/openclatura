@@ -17,6 +17,7 @@ from openclatura.fusion.model import FusionConfirmed, FusionMode, FusionUnsuppor
 from openclatura.fusion.planner import plan_fusion_parent
 from openclatura.fusion.registry import fusion_component_registry
 from openclatura.graph_io import read_smiles
+from openclatura.naming_style import nest_enclosing_marks
 
 # Ring systems the planner names itself, rather than ones carrying a retained
 # name, so they exercise the ranked systematic-fusion path.
@@ -45,7 +46,7 @@ def _parent_edges(mol, atoms):
 def test_the_planner_owns_these_names(smiles, expected):
     named = name_mol(Chem.MolFromSmiles(smiles), include_trace=True)
     assert named.error is None
-    assert named.name == expected
+    assert named.name == nest_enclosing_marks(expected)
     assert named.parent_nomenclature == "systematic_fusion"
 
 

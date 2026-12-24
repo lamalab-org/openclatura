@@ -10,6 +10,7 @@ import pytest
 from openclatura import HumanDescription, describe_human, name
 from openclatura.graph_io import read_smiles
 from openclatura.human_descriptor import _describe_node, _retained_fusion_framework_sentence
+from openclatura.naming_style import nest_enclosing_marks
 from openclatura.retained_fused_templates import _smallest_ring_basis
 
 
@@ -279,7 +280,7 @@ def test_human_descriptor_uses_local_substituent_names_and_atom_ids():
     d = describe_human("CC(=O)c1cccc(Nc2ccccc2CC)c1")
 
     text = str(d)
-    assert "1-(3-((2-ethylphenyl)amino)phenyl)ethan-1-one" in text
+    assert nest_enclosing_marks("1-(3-((2-ethylphenyl)amino)phenyl)ethan-1-one") in text
     assert "a phenyl group at position 1 (atom id" in text
     assert "3-((2-ethylphenyl)amino)phenyl group" not in text
     assert "an amino group at position 3 (atom id" in text

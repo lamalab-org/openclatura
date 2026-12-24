@@ -6,6 +6,7 @@ import pytest
 from rdkit import Chem
 
 from openclatura import FusionMode, name_mol
+from openclatura.naming_style import nest_enclosing_marks
 
 CASES = [
     (
@@ -36,7 +37,7 @@ def test_generic_fusion_hydrogenation_exact_roundtrip(smiles, expected, mode, or
     elif ordering == "shuffled":
         random.Random(17).shuffle(order)
     result = name_mol(Chem.RenumberAtoms(mol, order), fusion_mode=mode, verify_opsin=True)
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     assert result.opsin_check is not None and result.opsin_check.status == "matched"
     decoded = Chem.MolFromSmiles(result.opsin_check.opsin_smiles)
     assert decoded is not None
@@ -51,7 +52,7 @@ def test_explicit_kekule_smiles_preserves_fusion_hydrogenation(smiles, expected)
     kekule = Chem.MolToSmiles(mol, kekuleSmiles=True, canonical=False)
     assert ":" not in kekule
     result = name_mol(Chem.MolFromSmiles(kekule), verify_opsin=True)
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     assert result.opsin_check is not None and result.opsin_check.status == "matched"
     assert Chem.MolToSmiles(Chem.MolFromSmiles(result.opsin_check.opsin_smiles)) == Chem.MolToSmiles(mol)
 
@@ -60,7 +61,7 @@ def test_hydro_metadata_survives_recursive_carbon_branch_assembly():
     smiles, expected = CASES[1]
     mol = Chem.MolFromSmiles(smiles)
     result = name_mol(mol, include_trace=True)
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
     decisions = [
         decision
         for segment in result.trace_segments
@@ -84,7 +85,7 @@ def test_full_branch_tree_retains_graph_bound_hydrogenation(case, locants):
     smiles, expected = CASES[case]
     mol = Chem.MolFromSmiles(smiles)
     result = name_mol(mol, include_trace=True)
-    assert result.name == expected
+    assert result.name == nest_enclosing_marks(expected)
 
     def nodes(tree):
         for node in tree:

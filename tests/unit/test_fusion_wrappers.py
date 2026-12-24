@@ -11,6 +11,7 @@ from openclatura.fusion.wrappers import (
     NondetachableBridgeKind,
     WrapperParentKind,
     _bridge_removal_candidate_groups,
+    _RemovalStatePositions,
     plan_bridged_fusion_wrapper,
     plan_fusion_spiro_side,
 )
@@ -188,6 +189,25 @@ def test_bridge_candidate_generation_has_no_state_cap_and_is_size_ordered():
 
     assert tuple(size for size, _ in groups) == tuple(range(1, 14))
     assert sum(len(candidates) for _, candidates in groups) == 8191
+
+
+@pytest.mark.parametrize("maximum_bridge_atoms", [None, 1, 2, 5, 10, 14])
+def test_removal_state_positions_match_brute_force_enumeration(maximum_bridge_atoms):
+    segments = (
+        frozenset({3, 6, 8, 9}),
+        frozenset({0, 4}),
+        frozenset({2}),
+        frozenset({1, 5, 7}),
+    )
+    positions = _RemovalStatePositions(segments, maximum_bridge_atoms)
+    enumerated = [
+        removed
+        for _, candidates in _bridge_removal_candidate_groups(segments, maximum_bridge_atoms)
+        for removed in candidates
+    ]
+
+    assert positions.total == len(enumerated)
+    assert [positions.position(removed) for removed in enumerated] == list(range(1, len(enumerated) + 1))
 
 
 def test_ordinary_fused_parent_is_not_misclassified_as_a_bridge_wrapper():

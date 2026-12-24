@@ -8,6 +8,7 @@ from openclatura.chains import find_ring_systems
 from openclatura.fusion.model import FusionConfirmed
 from openclatura.fusion.planner import plan_fusion_parent
 from openclatura.graph_io import read_smiles
+from openclatura.naming_style import nest_enclosing_marks
 
 CASES = (
     (
@@ -34,7 +35,7 @@ def test_generator_composes_intrinsic_nitrogen_and_hydro(smiles, expected, hydro
     if reverse:
         mol = Chem.RenumberAtoms(mol, list(reversed(range(mol.GetNumAtoms()))))
     result = name_mol(mol, fusion_mode=mode, verify_opsin=opsin_available())
-    assert result.name in expected
+    assert result.name in tuple(nest_enclosing_marks(candidate) for candidate in expected)
     if reverse:
         assert result.name == name_mol(Chem.MolFromSmiles(smiles), fusion_mode=mode).name
     assert result.error is None

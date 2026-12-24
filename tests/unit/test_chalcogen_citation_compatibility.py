@@ -3,6 +3,7 @@
 import pytest
 
 import openclatura as oc
+from openclatura.naming_style import nest_enclosing_marks
 
 
 @pytest.mark.parametrize(
@@ -26,7 +27,7 @@ import openclatura as oc
     ],
 )
 def test_oxygen_sulfur_acyl_citations_preserve_complete_derivatives(smiles: str, expected: str):
-    assert oc.name(smiles).name == expected
+    assert oc.name(smiles).name == nest_enclosing_marks(expected)
 
 
 @pytest.mark.parametrize(
@@ -37,7 +38,7 @@ def test_oxygen_sulfur_acyl_citations_preserve_complete_derivatives(smiles: str,
     ],
 )
 def test_novel_heavier_chalcogen_acyl_citations_remain_generic(smiles: str, expected: str):
-    assert oc.name(smiles).name == expected
+    assert oc.name(smiles).name == nest_enclosing_marks(expected)
 
 
 @pytest.mark.parametrize(
@@ -54,4 +55,4 @@ def test_novel_heavier_chalcogen_acyl_citations_remain_generic(smiles: str, expe
     ),
 )
 def test_mixed_site_anhydrides_keep_both_acyl_ends(smiles: str, expected: str):
-    assert oc.name(smiles).name == expected
+    assert oc.name(smiles).name == nest_enclosing_marks(expected)

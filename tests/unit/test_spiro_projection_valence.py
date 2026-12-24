@@ -9,6 +9,7 @@ from rdkit import Chem
 
 from openclatura import name, name_mol, opsin_available, verify_with_opsin
 from openclatura.graph_io import read_rdkit_mol
+from openclatura.naming_style import nest_enclosing_marks
 from openclatura.spiro_subgraph import _project_spiro_side_molecule, plan_graph_spiro_side
 
 REPORT_SMILES = "O=C(OC(=O)C(F)(F)F)C(Cc1cscn1)CN1C2CCC1CC1(C2)OCc2ccc(F)cc21"
@@ -16,7 +17,7 @@ REPORT_SMILES = "O=C(OC(=O)C(F)(F)F)C(Cc1cscn1)CN1C2CCC1CC1(C2)OCc2ccc(F)cc21"
 # benzo[c]furan its fusion components would assemble. The retained parent
 # numbers the ring differently, which moves the fluorine and the junction
 # locant with it; both readings denote this structure and round-trip.
-REPORT_NAME = (
+REPORT_NAME = nest_enclosing_marks(
     "2,2,2-trifluoroacetic 2-((6'-fluorospiro[8-azabicyclo[3.2.1]octane-3,1'-"
     "(1,3-dihydro-2-benzofuran)]-8-yl)methyl)-3-(1,3-thiazol-4-yl)propanoic anhydride"
 )

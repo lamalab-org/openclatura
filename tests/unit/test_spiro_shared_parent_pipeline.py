@@ -10,6 +10,7 @@ from openclatura.assembly_spiro import (
     _normalize_spiro_assembly,
     _prime_side_suffixes,
     spiro_assembly_from_parts,
+    spiro_component_sort_key,
     split_spiro_substituents,
 )
 from openclatura.fusion.model import FusionMode
@@ -17,6 +18,24 @@ from openclatura.graph_io import read_smiles
 from openclatura.name_operations import HydroOperation
 from openclatura.spiro_assembly import SpiroAssembly
 from openclatura.spiro_subgraph import plan_graph_spiro_side, plan_substituted_fusion_spiro_side
+
+
+def test_spiro_component_order_compares_letters_before_descriptor_numbers():
+    assert spiro_component_sort_key("bicyclo[9.1.0]dodecane") < spiro_component_sort_key("bicyclo[2.1.0]pentane")
+    assert spiro_component_sort_key("example[2]") < spiro_component_sort_key("example[10]")
+
+
+def test_dispiro_component_names_take_precedence_over_parent_locants():
+    earlier = SpiroAssembly("9", "7", "bicyclo[9.1.0]dodecane")
+    later = SpiroAssembly("1", "2", "bicyclo[2.1.0]pentane")
+    parts = AssemblyParts(
+        parent_length=6,
+        substituents=[SubstituentItem("", ["9"], spiro=earlier), SubstituentItem("", ["1"], spiro=later)],
+    )
+
+    ordered = split_spiro_substituents(parts)
+
+    assert [side.side_parent_name for side in ordered] == [earlier.side_parent_name, later.side_parent_name]
 
 
 def test_typed_side_hoisting_does_not_parse_nested_prefix_names(monkeypatch):

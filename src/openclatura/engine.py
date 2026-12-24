@@ -35,6 +35,7 @@ from .trace_helpers import attach_main_parent_decisions, trace_decision
 
 # Blue-Book-style rule identifiers (P-12, P-23.2.5, P-66.1.2.4 etc.).
 _RULE_ID_PATTERN = re.compile(r"P-\d+(?:\.\d+)*")
+_LEGACY_STYLE = replace(DEFAULT_STYLE, enclosing_marks="parentheses")
 
 
 def _extract_rules_hit(trace_segments: Sequence[dict]) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -197,19 +198,28 @@ class NamingEngine:
     def name_smiles(self, smiles: str, *, fusion_mode: FusionMode | str = FusionMode.AUDITED_PIN) -> str:
         """Compatibility alias for the legacy public API name."""
 
-        return self.name(smiles, fusion_mode=fusion_mode)
+        return self.run(NamingRequest(smiles=smiles, fusion_mode=FusionMode(fusion_mode), style=_LEGACY_STYLE)).name
 
     def name_rdkit_mol(self, rdkit_mol: Any, *, fusion_mode: FusionMode | str = FusionMode.AUDITED_PIN) -> str:
         """Return the generated name for an existing ``rdkit.Chem.rdchem.Mol``."""
 
-        return self.run(NamingRequest(rdkit_mol=rdkit_mol, fusion_mode=FusionMode(fusion_mode))).name
+        return self.run(
+            NamingRequest(rdkit_mol=rdkit_mol, fusion_mode=FusionMode(fusion_mode), style=_LEGACY_STYLE)
+        ).name
 
     def name_rdkit_mol_with_trace(
         self, rdkit_mol: Any, *, fusion_mode: FusionMode | str = FusionMode.AUDITED_PIN
     ) -> tuple[str, list[dict]]:
         """Return the generated name and assembly trace for an RDKit molecule."""
 
-        result = self.run(NamingRequest(rdkit_mol=rdkit_mol, include_trace=True, fusion_mode=FusionMode(fusion_mode)))
+        result = self.run(
+            NamingRequest(
+                rdkit_mol=rdkit_mol,
+                include_trace=True,
+                fusion_mode=FusionMode(fusion_mode),
+                style=_LEGACY_STYLE,
+            )
+        )
         return result.name, result.trace_segments
 
     def analyze_rdkit_mol(
@@ -227,6 +237,7 @@ class NamingEngine:
                 include_trace=True,
                 token_debug=token_debug,
                 fusion_mode=FusionMode(fusion_mode),
+                style=_LEGACY_STYLE,
             )
         )
         if result.analysis is None:
@@ -246,7 +257,15 @@ class NamingEngine:
     ) -> tuple[str, list[dict]]:
         """Compatibility alias for the legacy public API name."""
 
-        return self.name_with_trace(smiles, fusion_mode=fusion_mode)
+        result = self.run(
+            NamingRequest(
+                smiles=smiles,
+                include_trace=True,
+                fusion_mode=FusionMode(fusion_mode),
+                style=_LEGACY_STYLE,
+            )
+        )
+        return result.name, result.trace_segments
 
     def analyze(
         self,
@@ -278,7 +297,18 @@ class NamingEngine:
     ) -> NameAnalysis:
         """Compatibility alias for the legacy public API name."""
 
-        return self.analyze(smiles, token_debug=token_debug, fusion_mode=fusion_mode)
+        result = self.run(
+            NamingRequest(
+                smiles=smiles,
+                include_trace=True,
+                token_debug=token_debug,
+                fusion_mode=FusionMode(fusion_mode),
+                style=_LEGACY_STYLE,
+            )
+        )
+        if result.analysis is None:
+            return NameAnalysis(result.name, result.trace_segments, result.decisions, result.substituent_tree)
+        return result.analysis
 
     def run(self, request: NamingRequest) -> NamingResult:
         """Execute a naming request, never raising for naming failures.
@@ -336,8 +366,7 @@ class NamingEngine:
                         name=self._name(mol, omit_redundant_locants=request.omit_redundant_locants),
                         smiles=smiles,
                     )
-                if request.style != DEFAULT_STYLE:
-                    result = _apply_style(result, request.style)
+                result = _apply_style(result, request.style)
         except Exception as exc:  # noqa: BLE001 - intentionally permissive boundary
             return NamingResult(name="", smiles=request.smiles, error=f"{type(exc).__name__}: {exc}")
         finally:
