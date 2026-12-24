@@ -12,7 +12,7 @@ from .locants import parse_locant
 from .name_operations import HydroOperation
 from .nomenclature import RULES
 from .rules import elements, elision, multipliers, stems
-from .spiro_assembly import SpiroAssembly
+from .spiro_assembly import SpiroAssembly, spiro_children
 from .token_grammar import lexical_token_spans
 
 SPIRO_SUBSTITUENT_RE = re.compile(r"^\[SPIRO\]-(\d+)-(.*)$")
@@ -400,20 +400,9 @@ def spiro_assembly_from_parts(
     nested = [item.spiro for item in parts.substituents if item.spiro is not None]
     continuation = None
     if nested:
-        if len(nested) != 1 or nested[0].side_parts is None or nested[0].continuation is not None:
+        if not _valid_spiro_tree(parts, nested, incoming=junction_locant):
             return None
-        continuation = nested[0]
-        shared = parts.parent_atom_ids_by_locant.get(continuation.parent_locant)
-        other = continuation.side_parts
-        if (
-            shared is None
-            or continuation.parent_locant == junction_locant
-            or other.parent_atom_ids_by_locant.get(continuation.side_locant) != shared
-            or parts.parent_atom_ids.intersection(other.parent_atom_ids) != {shared}
-            or set(other.parent_atom_ids_by_locant.values()) != other.parent_atom_ids
-            or len(other.parent_atom_ids_by_locant) != len(other.parent_atom_ids)
-        ):
-            return None
+        continuation = nested[0] if len(nested) == 1 else None
     if group is not None and (
         group.key not in {"ketone", "alcohol"}
         or parts.principal_suffix_modifiers
@@ -492,6 +481,7 @@ def spiro_assembly_from_parts(
         side_substituents=substituents,
         side_parts=parts,
         continuation=continuation,
+        branches=tuple(nested) if len(nested) > 1 else (),
     )
 
 
@@ -519,8 +509,10 @@ def split_spiro_substituents(parts: AssemblyParts) -> list[SpiroAssembly]:
             )
         else:
             normal_subs.append(sub)
-    if len(spiro_subs) > 2 or (len(spiro_subs) > 1 and any(side.continuation for side in spiro_subs)):
-        raise ValueError("spiro assembly requires a graph-numbered path of at most three components")
+    branched = len(spiro_subs) > 2 or any(side.branches for side in _spiro_sides_in_order(spiro_subs))
+    extended = any(side.continuation for side in spiro_subs)
+    if (branched or extended) and not _valid_spiro_tree(parts, spiro_subs):
+        raise ValueError("spiro assembly requires a graph-numbered, nonoverlapping component tree")
     parts.substituents = normal_subs
     if spiro_subs:
         _retire_parent_junction_indicated_hydrogen(parts, {side.parent_locant for side in spiro_subs})
@@ -528,7 +520,13 @@ def split_spiro_substituents(parts: AssemblyParts) -> list[SpiroAssembly]:
         _scope_spiro_oxo_hydrogens(parts, {side.parent_locant for side in spiro_subs})
         _project_locanted_hw_component(parts)
         spiro_subs = [_deduplicate_shared_replacements(parts, side) for side in spiro_subs]
-    if len(spiro_subs) == 2 and not any(side.continuation for side in spiro_subs):
+    if branched:
+        from .branched_spiro import scope_branched_spiro
+
+        spiro_subs = scope_branched_spiro(parts, spiro_subs)
+    elif extended:
+        spiro_subs = _scope_spiro_path(parts, spiro_subs)
+    elif len(spiro_subs) == 2:
         # P-24.6 starts an unbranched polyspiro name at the alphabetically
         # earlier terminal component.  Terminal and central spiro locants only
         # break a tie between identical component names (P-24.4.2).
@@ -541,9 +539,6 @@ def split_spiro_substituents(parts: AssemblyParts) -> list[SpiroAssembly]:
         )
         _prime_central_spiro_parts(parts)
         spiro_subs = [_rescope_spiro_side(spiro_subs[0], ""), _rescope_spiro_side(spiro_subs[1], "''")]
-    elif len(spiro_subs) == 1 and spiro_subs[0].continuation is not None:
-        side = spiro_subs[0]
-        spiro_subs = [replace(side, continuation=_rescope_spiro_side(side.continuation, "''"))]
     elif len(spiro_subs) == 1 and _spiro_side_is_cited_first(parts, spiro_subs[0]):
         # P-24.5.1 cites the two components alphanumerically, and the order
         # decides which one is primed. Settled here, before the side's
@@ -643,7 +638,97 @@ def _spiro_side_is_cited_first(parts: AssemblyParts, side: SpiroAssembly) -> boo
 
 
 def _spiro_sides_in_order(sides: list[SpiroAssembly]) -> list[SpiroAssembly]:
-    return [item for side in sides for item in ((side, side.continuation) if side.continuation else (side,))]
+    result = []
+    pending = list(reversed(sides))
+    while pending:
+        side = pending.pop()
+        result.append(side)
+        pending.extend(reversed(spiro_children(side)))
+    return result
+
+
+def _valid_spiro_tree(parts: AssemblyParts, sides: list[SpiroAssembly], *, incoming: str | None = None) -> bool:
+    """Prove single-atom joins, unique junctions and disjoint nonneighbors."""
+    if set(parts.parent_atom_ids_by_locant.values()) != parts.parent_atom_ids or len(
+        parts.parent_atom_ids_by_locant
+    ) != len(parts.parent_atom_ids):
+        return False
+    seen = set(parts.parent_atom_ids)
+    pending = [(parts, sides, incoming)]
+    while pending:
+        previous, children, entry = pending.pop()
+        joins = [child.parent_locant for child in children]
+        if len(set(joins)) != len(joins) or entry in joins:
+            return False
+        for side in children:
+            child = side.side_parts
+            shared = previous.parent_atom_ids_by_locant.get(side.parent_locant)
+            if (
+                child is None
+                or shared is None
+                or child.parent_atom_ids_by_locant.get(side.side_locant) != shared
+                or child.parent_atom_ids & seen != {shared}
+                or set(child.parent_atom_ids_by_locant.values()) != child.parent_atom_ids
+                or len(child.parent_atom_ids_by_locant) != len(child.parent_atom_ids)
+            ):
+                return False
+            seen.update(child.parent_atom_ids)
+            pending.append((child, spiro_children(side), side.side_locant))
+    return True
+
+
+def _scope_spiro_path(parts: AssemblyParts, sides: list[SpiroAssembly]) -> list[SpiroAssembly]:
+    """Order a linear component graph from its terminal names (P-24.6)."""
+    from .assembly_parent import parent_stem_and_terminal
+
+    arms = [_spiro_sides_in_order([side]) for side in sides]
+    left = list(reversed(arms[0]))
+    right = arms[1] if len(arms) == 2 else []
+    ordered = left + [None] + right
+    stem, terminal = parent_stem_and_terminal(parts)
+    root_name = stem + (terminal or "e")
+
+    edges = {}
+    for arm in arms:
+        previous = None
+        for item in arm:
+            edges[frozenset((id(previous), id(item)))] = (previous, item)
+            previous = item
+
+    def order_key(items):
+        names = tuple(spiro_component_sort_key(item.side_parent_name if item else root_name) for item in items)
+        locants = []
+        for a, b in zip(items, items[1:]):
+            _, child = edges[frozenset((id(a), id(b)))]
+            # Compare junction locants in citation order only after all names.
+            if child is a:
+                locants.extend((parse_locant(child.side_locant), parse_locant(child.parent_locant)))
+            else:
+                locants.extend((parse_locant(child.parent_locant), parse_locant(child.side_locant)))
+        return names, tuple(sorted(locants)), tuple(locants)
+
+    # Component-local projections must retain their incoming end. Their final
+    # direction is chosen once by the enclosing, complete assembly.
+    if parts.is_spiro_side_projection:
+        if len(arms) != 1:
+            raise ValueError("spiro side must be a nonbranching component path")
+        ordered = [None] + arms[0]
+    elif order_key(list(reversed(ordered))) < order_key(ordered):
+        ordered.reverse()
+    root_index = ordered.index(None)
+    scopes = {id(item): "'" * index for index, item in enumerate(ordered) if item is not None}
+    if root_index:
+        _prime_central_spiro_parts(parts, keep_name_internals=True, prime_scope="'" * root_index)
+
+    def project(side, parent_prime):
+        prime = scopes[id(side)]
+        return replace(
+            _rescope_spiro_side(side, prime),
+            parent_prime=parent_prime,
+            continuation=project(side.continuation, prime) if side.continuation else None,
+        )
+
+    return [project(side, "'" * root_index) for side in sides]
 
 
 def _rescope_spiro_side(side: SpiroAssembly, prime: str) -> SpiroAssembly:
@@ -659,23 +744,10 @@ def _rescope_spiro_side(side: SpiroAssembly, prime: str) -> SpiroAssembly:
     )
 
 
-def _ring_only_prime_side_locant(locant: str) -> str:
-    """Prime ring locants but leave an italic element locant alone.
-
-    A component prime says which ring a locant belongs to. The N of an
-    N-methylcarboxamide is the suffix's own nitrogen, not a position on either
-    ring, so priming it names an atom no component has and OPSIN reports no such
-    locant in scope.
-    """
-
-    text = str(locant)
-    if text and not text[0].isdigit():
-        return text
-    return _prime_side_locant(text)
-
-
-def _prime_central_spiro_parts(parts: AssemblyParts, *, keep_name_internals: bool = False) -> None:
-    """Project detachable operations of the middle dispiro component once.
+def _prime_central_spiro_parts(
+    parts: AssemblyParts, *, keep_name_internals: bool = False, prime_scope: str = "'"
+) -> None:
+    """Project detachable operations into a component prime scope.
 
     ``keep_name_internals`` leaves alone the operations spelt inside the
     component's own name -- its unsaturation locants and the replacement prefixes
@@ -683,7 +755,14 @@ def _prime_central_spiro_parts(parts: AssemblyParts, *, keep_name_internals: boo
     cited within the brackets, so a prime there detaches them from the name they
     belong to.
     """
-    prime = _ring_only_prime_side_locant if keep_name_internals else _prime_side_locant
+
+    def prime(locant):
+        text = str(locant)
+        if keep_name_internals and text and not text[0].isdigit():
+            return text
+        base, annotation, bonding_number = text.partition("lambda^")
+        return base.rstrip("'") + (prime_scope if base else "") + annotation + bonding_number
+
     attributes = (
         ("substituents", "principal_suffix_modifiers")
         if keep_name_internals
@@ -838,6 +917,7 @@ def _hoist_side_substituent_prefixes(parts: AssemblyParts, spiro: SpiroAssembly)
             spiro,
             side_prefixes=tuple(_reprime_side_prefixes(_side_replacement_prefixes(spiro.side_parts), spiro.side_prime)),
             continuation=continuation,
+            branches=tuple(_hoist_side_substituent_prefixes(parts, branch) for branch in spiro.branches),
         )
     for prefix in spiro.side_prefixes:
         for locants, name in _split_side_prefix_run(prefix):
@@ -989,6 +1069,12 @@ def format_spiro_core(
     if not spiro_subs:
         return stem_str + unsat_str + terminal_e, terminal_e, suffix_str
     core_name = stem_str + unsat_str + ("" if stem_str.endswith("ium") else parent_terminal_e)
+    if spiro_subs[0].tree_layout is not None:
+        from .branched_spiro import format_branched_spiro
+
+        return format_branched_spiro(core_name, terminal_e, suffix_str, spiro_subs)
+    if any(side.continuation for side in spiro_subs):
+        return _format_spiro_path(core_name, terminal_e, suffix_str, spiro_subs)
     if len(spiro_subs) == 2 and not core_name.startswith("spiro["):
         return (
             _format_dispiro_core(
@@ -1026,15 +1112,7 @@ def format_spiro_core(
             s_name_str = f"({s_name})"
         else:
             s_name_str = s_name
-        if spiro.continuation is not None:
-            tail = spiro.continuation
-            side_prefixes.extend(tail.side_prefixes)
-            side_suffixes.extend(_prime_side_suffixes(tail.side_suffixes, tail.side_prime))
-            core_name = (
-                f"dispiro[{_spiro_side_name(core_name)}-{spiro.parent_locant},{spiro.side_locant}'-"
-                f"{s_name_str}-{tail.parent_locant}',{tail.side_locant}''-{_spiro_side_name(tail.side_parent_name)}]"
-            )
-        elif spiro.cited_first:
+        if spiro.cited_first:
             # The first component is cited bare: the enclosing marks a side
             # component needs in second position make the name unreadable here.
             core_name = f"spiro[{s_name}-{_spiro_side_locant(spiro)},{spiro.parent_locant}'-{core_name}]"
@@ -1066,6 +1144,38 @@ def format_spiro_core(
     if not side_cited_first:
         core_name = _prime_inline_replacement_prefixes_for_primed_component(core_name)
     return core_name, "", suffix_str
+
+
+def _format_spiro_path(
+    core_name: str, terminal_e: str, suffix_str: str, sides: list[SpiroAssembly]
+) -> tuple[str, str, str]:
+    """Render any proven linear mixed mono/polycyclic component assembly."""
+    all_sides = _spiro_sides_in_order(sides)
+    names = {len(sides[0].parent_prime): core_name}
+    joins = {}
+    prefixes = []
+    suffixes = []
+    for side in all_sides:
+        parent, child = len(side.parent_prime), len(side.side_prime)
+        names[child] = side.side_parent_name
+        a = side.parent_locant + side.parent_prime
+        b = side.side_locant + side.side_prime
+        joins[min(parent, child)] = (a, b) if parent < child else (b, a)
+        prefixes.extend(side.side_prefixes)
+        suffixes.extend(_prime_side_suffixes(side.side_suffixes, side.side_prime))
+    text = names[0]
+    for index in range(len(all_sides)):
+        a, b = joins[index]
+        text += f"-{a},{b}-{_spiro_side_name(names[index + 1])}"
+    core = multipliers.basic(len(all_sides)) + "spiro[" + text + "]"
+    if terminal_e and terminal_e != "e":
+        core += _merge_terminal_and_side_suffixes(terminal_e, suffixes)
+    elif suffixes:
+        suffix_str, suffixes = _merge_principal_and_side_suffixes(suffix_str, suffixes)
+        core += _format_side_suffixes(suffixes)
+    if prefixes:
+        core = _prepend_spiro_prefixes(core, prefixes)
+    return core, "", suffix_str
 
 
 _INLINE_REPLACEMENT_PREFIX = re.compile(
