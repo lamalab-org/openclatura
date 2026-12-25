@@ -245,6 +245,7 @@ def _add_indicated_hydrogen_prefix(parts: AssemblyParts, core_name: str, *, allo
         if operation.operation_kind == "indicated_hydrogen"
         for locant in operation.locants
     ] or parts.indicated_hydrogens
+    indicated_hydrogens = list(indicated_hydrogens) + parts.spiro_indicated_hydrogens
     if not indicated_hydrogens and not additive_hydrogens:
         return core_name
     if positive_parent_n_charges(parts):

@@ -150,7 +150,7 @@ def test_nested_projection_preserves_both_numbered_component_proofs():
     assert side.side_parts == original == parts
 
 
-@pytest.mark.parametrize("corruption", ["no_map", "extra_shared", "wrong_join", "same_join", "branch", "depth"])
+@pytest.mark.parametrize("corruption", ["no_map", "extra_shared", "wrong_join", "same_join", "branch", "cycle"])
 def test_nested_projection_rejects_missing_bijection_or_nonpath_topology(corruption):
     parts = _nested_parts()
     item = parts.substituents[0]
@@ -174,7 +174,7 @@ def test_nested_projection_rejects_missing_bijection_or_nonpath_topology(corrupt
 def test_overlapping_nested_paths_are_rejected_instead_of_dropping_a_component():
     side = spiro_assembly_from_parts(_nested_parts(), "1")
     parts = AssemblyParts(parent_length=4, substituents=[SubstituentItem("", ["1"], spiro=side)] * 2)
-    with pytest.raises(ValueError, match="three components"):
+    with pytest.raises(ValueError, match="nonoverlapping component tree"):
         split_spiro_substituents(parts)
 
 

@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.6] - 2026-12-25
+
+### Added
+
+- Added graph-derived naming for higher monocyclic polyspiro systems and
+  extended linear assemblies containing fused or bridged ring components.
+- Added branched mixed-spiro assembly naming with repeated terminal groups,
+  nested spiro units, preferred component numbering and continued prime scopes.
+
+### Changed
+
+- Unified dispiro and higher monocyclic polyspiro descriptor generation,
+  including explicit closure locants and heteroatom numbering tie-breaks.
+
+### Fixed
+
+- Recognized neutral skeletal ring N–OH groups during suffix selection, giving
+  `aziridin-1-ol` for `C1CN1O`.
+- Preserved component boundaries, hydrogen placement, substituents, suffixes,
+  stereochemistry and atom bindings across extended and branched spiro systems.
+
 ## [0.4.5] - 2026-12-01
 
 ### Added
@@ -388,6 +409,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial deterministic IUPAC name generation from molecular structures.
 
+[0.4.6]: https://github.com/lamalab-org/openclatura/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/lamalab-org/openclatura/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/lamalab-org/openclatura/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/lamalab-org/openclatura/compare/v0.4.2...v0.4.3

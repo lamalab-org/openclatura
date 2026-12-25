@@ -27,7 +27,7 @@ def test_reported_dispiro_numbering_starts_in_the_three_membered_ring():
     carbon at position 2 instead of 6.
     """
 
-    assert name_smiles("CC1(C)CC2(CC23CC3)C1") == "6,6-dimethyldispiro[2.0.3.1]octane"
+    assert name_smiles("CC1(C)CC2(CC23CC3)C1") == "6,6-dimethyldispiro[2.0.3^{4}.1^{3}]octane"
 
 
 @pytest.mark.parametrize(

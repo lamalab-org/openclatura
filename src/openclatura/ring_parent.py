@@ -86,7 +86,7 @@ class RingParent:
             return ParentHydrideKind.RETAINED
         if self.kind == "bicyclo" or is_von_baeyer_descriptor(self.descriptor):
             return ParentHydrideKind.VON_BAEYER
-        if self.kind in {"spiro", "dispiro"}:
+        if self.kind in {"spiro", "dispiro", "polyspiro"}:
             return ParentHydrideKind.SPIRO
         if self.kind == "monocycle":
             return ParentHydrideKind.GENERATED_MONOCYCLE

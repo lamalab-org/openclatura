@@ -192,6 +192,8 @@ class AssemblyParts:
     # This record is being assembled as the side component of an enclosing spiro
     # system, whose numbering is computed against the name produced here.
     is_spiro_side_projection: bool = False
+    # Component-local indicated H, already audited, cited on the full assembly.
+    spiro_indicated_hydrogens: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Project immutable parent-hydride facts into mutable assembly state."""
