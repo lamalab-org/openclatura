@@ -133,6 +133,11 @@ def _center_stereo_bindings(mol: Molecule, center: int) -> tuple[NameAtomBinding
     )
 
 
+_VARIABLE_VALENCE_METAL_CATIONS = frozenset(
+    {"Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Pd", "Pt", "Au", "Hg", "Sn", "Pb", "Bi"}
+)
+
+
 def single_atom_component_name(mol: Molecule, component_atoms: set[int]) -> str:
     """Return the name for a one-atom ionic component, when supported."""
 
@@ -140,6 +145,8 @@ def single_atom_component_name(mol: Molecule, component_atoms: set[int]) -> str:
         return ""
     atom = mol.atoms[list(component_atoms)[0]]
     if atom.symbol in RULES.ions.single_atom_cations and atom.charge > 0:
+        if atom.symbol in _VARIABLE_VALENCE_METAL_CATIONS:
+            return f"{atom.element.name}({atom.charge}+)"
         return atom.element.name
     if atom.symbol in RULES.ions.single_atom_anions and atom.charge < 0:
         return RULES.ions.single_atom_anions[atom.symbol]
