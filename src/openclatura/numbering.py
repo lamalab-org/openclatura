@@ -12,6 +12,44 @@ from .rules.retained import mancude_monocycle_hydro_plan
 NUMBERING_CRITERIA = mapping("numbering_criteria")
 
 
+def _atom_nuclide_records(mol: Molecule, atom_idx: int, substituent_mapping: dict) -> list[tuple[int, int]]:
+    """Return sorted (atomic_number, mass_number) tuples for isotopes on or attached to ``atom_idx``."""
+
+    records: list[tuple[int, int]] = []
+    atom = mol.atoms[atom_idx]
+    if atom.isotope is not None:
+        records.append((atom.element.atomic_number, atom.isotope))
+    for nb in mol.get_neighbors(atom_idx):
+        nb_atom = mol.atoms[nb]
+        if nb_atom.symbol == "H" and nb_atom.isotope is not None:
+            records.append((1, nb_atom.isotope))
+    for item in substituent_mapping.get(atom_idx, ()):
+        for a_id in getattr(item, "atom_ids", ()):
+            sub_atom = mol.atoms[a_id]
+            if sub_atom.isotope is not None:
+                records.append((sub_atom.element.atomic_number, sub_atom.isotope))
+            for nb in mol.get_neighbors(a_id):
+                nb_atom = mol.atoms[nb]
+                if nb_atom.symbol == "H" and nb_atom.isotope is not None:
+                    records.append((1, nb_atom.isotope))
+    records.sort()
+    return records
+
+
+def _isotope_tiebreak_key(
+    mol: Molecule,
+    oriented_path: list[int],
+    substituent_mapping: dict,
+) -> tuple[tuple[int, int, int], ...]:
+    """Deterministic IUPAC P-14.4 / P-82.2.2 tie-breaker: (locant, atomic_number, mass_number) with multiplicity."""
+
+    items: list[tuple[int, int, int]] = []
+    for locant, idx in enumerate(oriented_path, start=1):
+        for atomic_no, mass in _atom_nuclide_records(mol, idx, substituent_mapping):
+            items.append((locant, atomic_no, mass))
+    return tuple(items)
+
+
 @dataclass(frozen=True)
 class NumberingPreference:
     """Comparable data used to choose one candidate parent numbering.
@@ -31,6 +69,7 @@ class NumberingPreference:
     substituent_and_unsaturation: tuple[int, ...]
     substituent_citation: tuple[int, ...]
     stereochemistry: tuple[int, ...]
+    isotopes: tuple[int, ...] = ()
 
     def criterion_value(self, criterion: str) -> tuple:
         if criterion == "principal":
@@ -52,7 +91,7 @@ class NumberingPreference:
         raise KeyError(f"Unknown numbering criterion: {criterion}")
 
     def ordered_key(self, criteria: list[str]) -> tuple:
-        return tuple(self.criterion_value(criterion) for criterion in criteria)
+        return tuple(self.criterion_value(criterion) for criterion in criteria) + (self.isotopes,)
 
     def chain_key(self) -> tuple:
         return self.ordered_key(NUMBERING_CRITERIA["chain"])
@@ -168,6 +207,8 @@ class _DeferredNumberingPreference:
             return _substituent_citation_locants(self._oriented_path, self._substituent_mapping)
         if criterion == "stereochemistry":
             return _stereochemistry_sequence(self._mol, self._oriented_path)
+        if criterion == "isotopes":
+            return _isotope_tiebreak_key(self._mol, self._oriented_path, self._substituent_mapping)
         raise KeyError(f"Unknown numbering criterion: {criterion}")
 
     def criterion_value(self, criterion: str) -> tuple:
@@ -177,7 +218,7 @@ class _DeferredNumberingPreference:
         return values[criterion]
 
     def ordered_key(self, criteria: list[str]) -> "_DeferredNumberingKey":
-        return _DeferredNumberingKey(self, criteria)
+        return _DeferredNumberingKey(self, [*criteria, "isotopes"])
 
     def chain_key(self) -> "_DeferredNumberingKey":
         return self.ordered_key(NUMBERING_CRITERIA["chain"])
@@ -350,12 +391,19 @@ def choose_parent_numbering(
                     for item in items
                 )
             )
+            isotope_eval = tuple(
+                (get_val(idx), atomic_no, mass)
+                for idx in sorted(lmap, key=get_val)
+                if idx in mol.atoms
+                for atomic_no, mass in _atom_nuclide_records(mol, idx, substituent_mapping)
+            )
             return heteroatom_eval + (
                 tuple(indicated_h_eval),
                 principal_eval,
                 hydro_eval,
                 substituent_eval,
                 citation_eval,
+                isotope_eval,
             )
 
         locant_map = min(locant_maps, key=evaluate_map)
@@ -415,6 +463,7 @@ def _numbering_preference(
         substituent_and_unsaturation=substituent_and_unsaturation,
         substituent_citation=_substituent_citation_locants(oriented_path, substituent_mapping),
         stereochemistry=_stereochemistry_sequence(mol, oriented_path),
+        isotopes=_isotope_tiebreak_key(mol, oriented_path, substituent_mapping),
     )
 
 

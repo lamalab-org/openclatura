@@ -14,6 +14,7 @@ from .stereo_descriptors import AbsoluteStereoCitation
 if TYPE_CHECKING:
     from .chalcogen_roles import FunctionalGroupDescriptor
     from .fusion.mancude import ParentBondDelta
+    from .isotope_naming import IsotopeEntry
     from .nomenclature import FunctionalGroupRule, PrincipalCitationMode
     from .ring_parent import RingParent
 
@@ -174,6 +175,9 @@ class AssemblyParts:
     parent_atom_symbols_by_locant: dict[str, str] = field(default_factory=dict)
     parent_atom_charges_by_locant: dict[str, int] = field(default_factory=dict)
     parent_atom_isotopes_by_locant: dict[str, int | None] = field(default_factory=dict)
+    isotope_entries: list[IsotopeEntry] = field(default_factory=list)
+    isotope_parent_symmetric: bool = False
+    isotope_unique_pg_symbols: set[str] = field(default_factory=set)
     parent_bond_orders_by_locants: dict[tuple[str, str], int] = field(default_factory=dict)
     parent_bond_ids_by_locants: dict[tuple[str, str], int] = field(default_factory=dict)
     locant_map_source: LocantMapSource = LocantMapSource.GENERATED

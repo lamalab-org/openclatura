@@ -24,6 +24,7 @@ from .assembly_spiro import format_spiro_core, split_spiro_substituents
 from .assembly_utils import needs_hyphen, parse_locant
 from .formatting import format_multiplier
 from .fused_ion_templates import consume_fused_ion_operation, select_fused_ion_operation
+from .isotope_naming import format_isotope_descriptor
 from .name_assembly import NameAssemblyResult, rewrite_history_trace_data, token_span_trace_data
 from .name_bindings import refresh_name_atom_bindings, refresh_parent_binding
 from .name_operations import HydroOperation
@@ -487,6 +488,9 @@ def assemble_name_raw(parts: AssemblyParts) -> str:
         # ``piperidin-1-ium-3-olate`` would detach the ium locant.
         if not (parts.is_substituent or spiro_subs or parts.is_spiro_component or parts.parent_charges):
             core_name = place_parent_locants(core_name)
+    isotope_prefix = format_isotope_descriptor(parts.isotope_entries, parts)
+    if isotope_prefix:
+        core_name = f"{isotope_prefix}{core_name}"
     parent_needs_prefix_hyphen = bool(
         prefix_str and positive_parent_n_charges(parts) and parts.retained_name and parts.indicated_hydrogens
     )

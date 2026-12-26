@@ -1030,6 +1030,9 @@ def _assemble_parent_name(
 ) -> RenderedSubstituentText:
     """Assemble a parent name and apply shared post-assembly charge rules."""
 
+    from .isotope_naming import collect_component_isotopes
+
+    parts.isotope_entries = collect_component_isotopes(mol, parts, numbered_path, get_loc)
     name = assemble_name_raw(parts)
     rewrites = []
     if finalize_subgraph:

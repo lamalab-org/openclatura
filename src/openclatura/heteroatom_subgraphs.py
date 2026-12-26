@@ -398,10 +398,22 @@ def name_oxygen_subgraph(
             return f"({format_counted_prefixes(branches)}{prefix})" if branches else prefix
     if not next_atoms:
         if is_double:
-            return "oxo"
-        if start_atom.charge == -1:
-            return charged_heteroatom_prefix("O", -1, "single") or "oxido"
-        return unsubstituted_prefix("O") or "hydroxy"
+            prefix = "oxo"
+        elif start_atom.charge == -1:
+            prefix = charged_heteroatom_prefix("O", -1, "single") or "oxido"
+        else:
+            prefix = unsubstituted_prefix("O") or "hydroxy"
+        return f"({start_atom.isotope}O){prefix}" if start_atom.isotope is not None else prefix
+    if len(next_atoms) == 1 and mol.atoms[next_atoms[0]].symbol == "H":
+        h_iso = mol.atoms[next_atoms[0]].isotope
+        base = "oxo" if is_double else (unsubstituted_prefix("O") or "hydroxy")
+        if h_iso is not None and start_atom.isotope is not None:
+            return f"({h_iso}H1,{start_atom.isotope}O){base}"
+        if h_iso is not None:
+            return f"({h_iso}H1){base}"
+        if start_atom.isotope is not None:
+            return f"({start_atom.isotope}O){base}"
+        return base
 
     nxt = next_atoms[0]
     s_oxygens = double_bonded_neighbors(mol, nxt, "O")
@@ -451,8 +463,11 @@ def name_oxygen_subgraph(
 
     branch = _branch_name_text(branch_namer, mol, nxt, exclude_atoms | {start_idx}, start_idx)
     if branch:
-        return oxy_prefix_from_branch(branch)
-    return "hydroxy"
+        oxy_name = oxy_prefix_from_branch(branch)
+        if start_atom.isotope is not None:
+            return f"({start_atom.isotope}O){oxy_name}"
+        return oxy_name
+    return f"({start_atom.isotope}O)hydroxy" if start_atom.isotope is not None else "hydroxy"
 
 
 def name_nitrogen_subgraph(
@@ -1020,9 +1035,14 @@ def name_halogen_subgraph(
     branch_namer: RecursiveSubgraphNamer,
 ) -> str:
     symbol = mol.atoms[start_idx].symbol
+    charge = mol.atoms[start_idx].charge
     next_atoms = subgraph_neighbors(mol, start_idx, exclude_atoms, upstream_atom)
     if not next_atoms:
-        return HALOGEN_PREFIXES[symbol]
+        if charge != 0:
+            return ""
+        prefix = HALOGEN_PREFIXES[symbol]
+        isotope = mol.atoms[start_idx].isotope
+        return f"({isotope}{symbol}){prefix}" if isotope is not None else prefix
     # An oxohalogen's charge-separated terminal oxygens are oxo ligands in
     # the neutral lambda hydride. Convert only a completely balanced set.
     oxo_atoms = {
@@ -1030,8 +1050,10 @@ def name_halogen_subgraph(
         for nxt in next_atoms
         if mol.atoms[nxt].symbol == "O" and _is_charge_normalized_chalcogenido(mol, start_idx, nxt)
     }
-    if len(oxo_atoms) != mol.atoms[start_idx].charge:
+    if len(oxo_atoms) != charge:
         oxo_atoms = set()
+    if charge != 0 and len(oxo_atoms) != charge:
+        return ""
     branches = [
         br
         for nxt in next_atoms
