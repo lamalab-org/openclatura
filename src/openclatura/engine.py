@@ -526,10 +526,22 @@ class NamingEngine:
         Neutral components follow the salt, so that the anion directly follows the
         cations: between them, a neutral alcohol or amine name would be read with the
         anion as one functional class name (``propan-2-ol methanesulfonate``).
+        Adduct acids (e.g. hydrogen chloride) and solvates (water) follow organic
+        neutral components so ``Cl.Cl.C1CCNCC1`` orders as ``piperidine dihydrochloride``.
         """
 
-        charge_rank = 0 if charge > 0 else (1 if charge < 0 else 2)
-        return (charge_rank, 0 if name in SALT_METAL_NAMES else 1, name)
+        base_name = name.split("(", 1)[0]
+        if charge > 0:
+            charge_rank = 0
+        elif charge < 0:
+            charge_rank = 1
+        elif name == "water":
+            charge_rank = 4
+        elif name in _HYDROGEN_HALIDE_ADDUCTS:
+            charge_rank = 3
+        else:
+            charge_rank = 2
+        return (charge_rank, 0 if base_name in SALT_METAL_NAMES else 1, name)
 
     @staticmethod
     def _name_component(*args: Any, **kwargs: Any):
@@ -688,6 +700,14 @@ def _apply_style(result: NamingResult, style: NamingStyle) -> NamingResult:
     return replace(result, name=name, analysis=analysis)
 
 
+_HYDROGEN_HALIDE_ADDUCTS = {
+    "hydrogen fluoride": "hydrofluoride",
+    "hydrogen chloride": "hydrochloride",
+    "hydrogen bromide": "hydrobromide",
+    "hydrogen iodide": "hydroiodide",
+}
+
+
 def _component_charge(mol: Molecule, component: set[int]) -> int:
     return sum(mol.atoms[idx].charge for idx in component)
 
@@ -705,15 +725,23 @@ def _multiply_identical_ions(names: list[tuple[str, int]]) -> list[str]:
         while index + count < len(names) and names[index + count] == (name, charge):
             count += 1
         if count > 1 and charge:
+            base_name = name.split("(", 1)[0]
             simple = (
                 " " not in name
                 and "-" not in name
-                and (name in SALT_METAL_NAMES or not name.endswith("ium") or name == "ammonium")
+                and (base_name in SALT_METAL_NAMES or not name.endswith("ium") or name == "ammonium")
             )
             if simple:
                 out.append(f"{multipliers.basic(count)}{name}")
             else:
                 out.append(f"{multipliers.complex_(count)}({name})")
+        elif count > 1 and charge == 0 and len(names) > count:
+            if name == "water":
+                out.append(f"{multipliers.basic(count)}hydrate")
+            elif name in _HYDROGEN_HALIDE_ADDUCTS:
+                out.append(f"{multipliers.basic(count)}{_HYDROGEN_HALIDE_ADDUCTS[name]}")
+            else:
+                out.extend([name] * count)
         else:
             out.extend([name] * count)
         index += count

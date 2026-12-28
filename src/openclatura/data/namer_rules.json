@@ -71,7 +71,22 @@
       "K",
       "Li",
       "Mg",
-      "Ca"
+      "Ca",
+      "Sr",
+      "Ba",
+      "Cr",
+      "Mn",
+      "Fe",
+      "Co",
+      "Ni",
+      "Cu",
+      "Zn",
+      "Pd",
+      "Ag",
+      "Cd",
+      "Pt",
+      "Au",
+      "Hg"
     ]
   },
   "single_atom_anions": {
