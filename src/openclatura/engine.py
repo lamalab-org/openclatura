@@ -37,6 +37,75 @@ from .trace_helpers import attach_main_parent_decisions, trace_decision
 _RULE_ID_PATTERN = re.compile(r"P-\d+(?:\.\d+)*")
 
 
+class UnsupportedRadicalError(ValueError):
+    """Raised when a molecule contains radical or carbene centers not supported by naming."""
+
+
+def _total_valence(mol: Molecule, atom) -> int:
+    bond_orders = sum(
+        bond.order for nb in mol.get_neighbors(atom.idx) if (bond := mol.get_bond(atom.idx, nb)) is not None
+    )
+    return bond_orders + atom.total_h_count
+
+
+_MONOATOMIC_SALT_METALS = frozenset(
+    {
+        "Li",
+        "Na",
+        "K",
+        "Mg",
+        "Ca",
+        "Sr",
+        "Ba",
+        "Cr",
+        "Mn",
+        "Fe",
+        "Co",
+        "Ni",
+        "Cu",
+        "Zn",
+        "Pd",
+        "Ag",
+        "Cd",
+        "Pt",
+        "Au",
+        "Hg",
+    }
+)
+
+
+def _is_supported_noncanonical_valence(mol: Molecule, atom) -> bool:
+    if atom.radical_electrons != 1:
+        return False
+    if atom.symbol in _MONOATOMIC_SALT_METALS and atom.charge > 0 and mol.degree(atom.idx) == 0:
+        return True
+    valence = _total_valence(mol, atom)
+    if atom.symbol in {"S", "Se", "Te"} and atom.charge == 0 and valence > 2:
+        return True
+    if atom.symbol in {"P", "As", "Sb", "Bi"} and atom.charge == 0 and valence > 3:
+        return True
+    if atom.symbol == "O" and atom.charge == 1 and valence == 2:
+        return any(
+            (bond := mol.get_bond(atom.idx, nb)) is not None and bond.in_small_ring
+            for nb in mol.get_neighbors(atom.idx)
+        )
+    return False
+
+
+def require_no_unsupported_radicals(mol: Molecule) -> None:
+    """Reject atoms with unpaired radical/carbene electrons instead of silently naming saturated counterparts."""
+
+    radical_atoms = [
+        f"{atom.idx}:{atom.symbol}(rad={atom.radical_electrons})"
+        for atom in mol
+        if atom.radical_electrons and not _is_supported_noncanonical_valence(mol, atom)
+    ]
+    if radical_atoms:
+        raise UnsupportedRadicalError(
+            f"Radical/carbene nomenclature is not supported for atoms: {', '.join(radical_atoms)}"
+        )
+
+
 def _extract_rules_hit(trace_segments: Sequence[dict]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Pull rule identifiers and human-readable hints out of trace segments.
 
@@ -312,6 +381,7 @@ class NamingEngine:
             with audit_cm as component_audits:
                 mol, smiles = self._prepare_input(request)
                 require_validated_chalcogens(mol)
+                require_no_unsupported_radicals(mol)
                 if need_analysis:
                     analysis = self._analyze(
                         mol,

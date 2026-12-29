@@ -801,6 +801,64 @@ def name_component(
             pass
     assert_component_fully_named(mol, state.component_atoms, parts, "<component>")
     name = assemble_parent_name(mol, parts, numbered_path, get_loc, emit_metadata=emit_metadata)
+    if parts.parent_charges and not parts.is_spiro_side_projection:
+        from .assembly_charge import (
+            has_ionic_retained_parent,
+            inferred_ionic_retained_parent,
+            parent_charge_name_operations,
+            positive_parent_n_charges,
+            single_charged_replacement_locants,
+        )
+        from .charge_pair_roles import charge_pair_roles
+
+        pair_atoms = {
+            atom_id
+            for role in charge_pair_roles(mol, set(state.component_atoms))
+            if role.template_supported
+            for atom_id in role.atom_ids
+        }
+        handled_charge_atoms: set[int] = set()
+        for ap in parts.a_prefixes:
+            handled_charge_atoms.update(ap.charge_atom_ids)
+        if parts.principal_group is not None:
+            handled_charge_atoms.update(parts.principal_group.charge_atom_ids)
+        for sub in parts.substituents:
+            handled_charge_atoms.update(sub.charge_atom_ids)
+
+        handled_pos_locs = set(single_charged_replacement_locants(parts))
+        handled_neg_locs: set[str] = set()
+        if has_ionic_retained_parent(parts) or inferred_ionic_retained_parent(parts):
+            handled_pos_locs.update(c.locant for c in positive_parent_n_charges(parts))
+        for op in parent_charge_name_operations(parts):
+            target_locs = handled_pos_locs if op.charge > 0 else handled_neg_locs
+            target_locs.update(str(loc) for loc in op.locants)
+
+        unhandled_charges: list[str] = []
+        for pc in parts.parent_charges:
+            if pc.atom_id in pair_atoms or pc.atom_id in handled_charge_atoms:
+                continue
+            if pc.charge > 0:
+                is_cationic_imino_n = (
+                    pc.symbol == "N"
+                    and ("iminium" in name or "iminio" in name)
+                    and any(
+                        (bond := mol.get_bond(pc.atom_id, nb)) is not None
+                        and bond.order == 2
+                        and mol.atoms[nb].is_carbon
+                        for nb in mol.get_neighbors(pc.atom_id)
+                    )
+                )
+                if pc.locant not in handled_pos_locs and not is_cationic_imino_n:
+                    unhandled_charges.append(f"{pc.atom_id}:{pc.symbol}({pc.charge:+d})")
+            elif pc.charge < 0:
+                if pc.locant in handled_neg_locs:
+                    continue
+                if not any(tok in name for tok in ("ide", "ate", "ite", "ylide", "uida")):
+                    unhandled_charges.append(f"{pc.atom_id}:{pc.symbol}({pc.charge:+d})")
+        if unhandled_charges:
+            raise UnnamedAtomError(
+                f"Generated name {name!r} omitted formal charge on atom(s): {', '.join(unhandled_charges)}"
+            )
     if emit_metadata:
         final_result = NameAssemblyResult.from_final_name(name, parts.name_atom_bindings)
         parts.name_token_spans = token_span_trace_data(final_result)

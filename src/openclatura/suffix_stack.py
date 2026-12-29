@@ -50,6 +50,10 @@ def place_parent_suffix_operation(
         match = pattern.match(text)
         if match:
             return f"{match.group('stem')}{operation_text}{match.group('suffix')}"
+    if operation.suffix == "ide":
+        unlocanted = re.match(r"^(?P<stem>.+?)(?P<suffix>aminium|iminium)$", text)
+        if unlocanted:
+            return f"{unlocanted.group('stem')}{operation_text}-1-{unlocanted.group('suffix')}"
     if not append_unplaced:
         return text
     return f"{text}{operation_text}"
