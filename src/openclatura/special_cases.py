@@ -237,6 +237,39 @@ for _name, _atoms, _bonds in (
     ("nitrate", [("N", 1), ("O", 0), ("O", -1), ("O", -1)], [("N", "O", 2), ("N", "O", 1), ("N", "O", 1)]),
     ("nitrite", [("N", 0), ("O", 0), ("O", -1)], [("N", "O", 2), ("N", "O", 1)]),
     ("peroxide", [("O", -1), ("O", -1)], [("O", "O", 1)]),
+    # P-72.2 / inorganic salt counterions (haloborates, halopnictogenates, oxohalates).
+    ("tetrafluoroborate", [("B", -1)] + [("F", 0)] * 4, [("B", "F", 1)] * 4),
+    ("tetrachloroborate", [("B", -1)] + [("Cl", 0)] * 4, [("B", "Cl", 1)] * 4),
+    ("hexafluorophosphate", [("P", -1)] + [("F", 0)] * 6, [("F", "P", 1)] * 6),
+    ("hexafluoroarsenate", [("As", -1)] + [("F", 0)] * 6, [("As", "F", 1)] * 6),
+    ("hexafluoroantimonate", [("Sb", -1)] + [("F", 0)] * 6, [("F", "Sb", 1)] * 6),
+    ("perchlorate", [("Cl", 3)] + [("O", -1)] * 4, [("Cl", "O", 1)] * 4),
+    ("perchlorate", [("Cl", 0), ("O", -1)] + [("O", 0)] * 3, [("Cl", "O", 1)] + [("Cl", "O", 2)] * 3),
+    ("chlorate", [("Cl", 2)] + [("O", -1)] * 3, [("Cl", "O", 1)] * 3),
+    ("chlorate", [("Cl", 0), ("O", -1)] + [("O", 0)] * 2, [("Cl", "O", 1)] + [("Cl", "O", 2)] * 2),
+    ("chlorite", [("Cl", 1)] + [("O", -1)] * 2, [("Cl", "O", 1)] * 2),
+    ("chlorite", [("Cl", 0), ("O", -1), ("O", 0)], [("Cl", "O", 1), ("Cl", "O", 2)]),
+    ("hypochlorite", [("Cl", 0), ("O", -1)], [("Cl", "O", 1)]),
+    ("bromate", [("Br", 2)] + [("O", -1)] * 3, [("Br", "O", 1)] * 3),
+    ("bromate", [("Br", 0), ("O", -1)] + [("O", 0)] * 2, [("Br", "O", 1)] + [("Br", "O", 2)] * 2),
+    ("iodate", [("I", 2)] + [("O", -1)] * 3, [("I", "O", 1)] * 3),
+    ("iodate", [("I", 0), ("O", -1)] + [("O", 0)] * 2, [("I", "O", 1)] + [("I", "O", 2)] * 2),
+    ("periodate", [("I", 3)] + [("O", -1)] * 4, [("I", "O", 1)] * 4),
+    ("periodate", [("I", 0), ("O", -1)] + [("O", 0)] * 3, [("I", "O", 1)] + [("I", "O", 2)] * 3),
+    (
+        "thiosulfate",
+        [("S", 0)] * 2 + [("O", -1)] * 2 + [("O", 0)],
+        [("S", "S", 2), ("O", "S", 1), ("O", "S", 1), ("O", "S", 2)],
+    ),
+    ("permanganate", [("Mn", 0), ("O", -1)] + [("O", 0)] * 3, [("Mn", "O", 1)] + [("Mn", "O", 2)] * 3),
+    ("permanganate", [("Mn", 3)] + [("O", -1)] * 4, [("Mn", "O", 1)] * 4),
+    ("chromate", [("Cr", 0)] + [("O", -1)] * 2 + [("O", 0)] * 2, [("Cr", "O", 1)] * 2 + [("Cr", "O", 2)] * 2),
+    ("chromate", [("Cr", 2)] + [("O", -1)] * 4, [("Cr", "O", 1)] * 4),
+    (
+        "dichromate",
+        [("Cr", 0)] * 2 + [("O", -1)] * 2 + [("O", 0)] * 5,
+        [("Cr", "O", 1)] * 4 + [("Cr", "O", 2)] * 4,
+    ),
 ):
     _register_small_parent(_name, _atoms, _bonds)
 
@@ -255,6 +288,8 @@ def small_inorganic_parent_result(mol: Molecule, component_atoms: set[int]) -> S
     """Whole-graph retained names for the small inorganic parents (hydroxylamine, hydrogen peroxide, ...)."""
 
     if len(component_atoms) < 2 or len(component_atoms) > 9:
+        return None
+    if any(mol.atoms[idx].isotope is not None for idx in component_atoms):
         return None
     if any(mol.atoms[idx].total_h_count for idx in component_atoms if mol.atoms[idx].symbol == "C"):
         return None
@@ -1768,8 +1803,14 @@ def oxoacid_parent_result(mol: Molecule, component_atoms: set[int]) -> SpecialCo
     spec = _matching_oxoacid_spec_for_role(mol, role)
     if spec is None:
         return None
-    if role.has_anion() and spec.get("ester_suffix") and not role.count(OxoLigandRole.HYDROXY):
-        name = spec["ester_suffix"]
+    if role.has_anion() and spec.get("ester_suffix"):
+        hydroxy_count = role.count(OxoLigandRole.HYDROXY)
+        if not hydroxy_count:
+            name = spec["ester_suffix"]
+        elif hydroxy_count == 1:
+            name = f"hydrogen {spec['ester_suffix']}"
+        else:
+            name = f"{multipliers.basic(hydroxy_count)}hydrogen {spec['ester_suffix']}"
     else:
         name = spec["name"]
     bindings = _central_oxo_role_bindings(mol, role, name, "oxoacid_parent")
