@@ -380,7 +380,21 @@
       "S:-:single": "sulfido",
       "C:-:single": "methanidyl",
       "C:-:double": "methanidylidene",
-      "C:-:triple": "methanidylidyne"
+      "C:-:triple": "methanidylidyne",
+      "B:-:single": "boranuidyl",
+      "B:-:double": "boranuidylidene",
+      "Al:-:single": "alumanuidyl",
+      "Al:-:double": "alumanuidylidene",
+      "Ga:-:single": "gallanuidyl",
+      "Ga:-:double": "gallanuidylidene",
+      "Si:-:single": "silanuidyl",
+      "Si:-:double": "silanuidylidene",
+      "Ge:-:single": "germanuidyl",
+      "Ge:-:double": "germanuidylidene",
+      "Sn:-:single": "stannanuidyl",
+      "Sn:-:double": "stannanuidylidene",
+      "Pb:-:single": "plumbanuidyl",
+      "Pb:-:double": "plumbanuidylidene"
     }
   },
   "anion_suffix_placements": {
