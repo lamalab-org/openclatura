@@ -20,6 +20,7 @@ from .heteroatom_substituent_specs import (
 from .heterocumulene_roles import nitrogen_heterocumulene_role
 from .hypervalent_roles import HypervalentCenterRole, HypervalentLigandRole, hypervalent_center_role
 from .ionic_naming import ammonio_prefix
+from .isotope_naming import format_functional_prefix_isotopes
 from .molecule import Molecule
 from .namer_config import (
     HALOGEN_LAMBDA_SUFFIXES,
@@ -1016,15 +1017,19 @@ def name_group_13_14_subgraph(
         "silyl" if mol.atoms[start_idx].symbol == "Si" else "boryl"
     )
     suffix = base_suffix + ("idene" if is_double else "")
+    iso_prefix = format_functional_prefix_isotopes(mol, {start_idx})
+    labeled_suffix = f"{iso_prefix}{suffix}"
     next_atoms = subgraph_neighbors(mol, start_idx, exclude_atoms, upstream_atom)
     if not next_atoms:
-        return suffix
+        return labeled_suffix
     branches = [
         br
         for nxt in next_atoms
         if (br := _branch_name_text(branch_namer, mol, nxt, exclude_atoms | {start_idx}, start_idx))
     ]
-    return f"({format_center_ligands(branches, sort_key=substituent_sort_key)}{suffix})"
+    if not branches:
+        return labeled_suffix
+    return f"({format_center_ligands(branches, sort_key=substituent_sort_key)}{labeled_suffix})"
 
 
 def name_halogen_subgraph(
