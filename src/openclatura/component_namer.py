@@ -395,13 +395,10 @@ def name_component(
         return name
 
     if not is_substituent:
+        from .engine import is_supported_carbon_radical
+
         rad_atoms = [mol.atoms[idx] for idx in sorted(component_atoms) if mol.atoms[idx].radical_electrons]
-        if (
-            len(rad_atoms) == 1
-            and rad_atoms[0].symbol == "C"
-            and rad_atoms[0].charge == 0
-            and rad_atoms[0].radical_electrons in (1, 2)
-        ):
+        if len(rad_atoms) == 1 and is_supported_carbon_radical(mol, component_atoms, rad_atoms[0]):
             rad_atom = rad_atoms[0]
             aug_mol = Molecule()
             for atom in mol.atoms.values():
@@ -451,7 +448,7 @@ def name_component(
                             break
                 if wrapped and depth == 0:
                     rad_name = rad_name[1:-1]
-            if not (rad_name.endswith("yl") or rad_name.endswith("ylidene")):
+            if not rad_name.endswith("ylidene" if rad_atom.radical_electrons == 2 else "yl"):
                 from .engine import UnsupportedRadicalError
 
                 raise UnsupportedRadicalError(

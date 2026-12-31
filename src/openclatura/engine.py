@@ -92,6 +92,15 @@ def _is_supported_noncanonical_valence(mol: Molecule, atom) -> bool:
     return False
 
 
+def is_supported_carbon_radical(mol: Molecule, component_atoms: set[int], atom) -> bool:
+    """Restrict the substituent shortcut to neutral, unlabelled components."""
+    return (
+        atom.symbol == "C"
+        and atom.radical_electrons in (1, 2)
+        and all(not mol.atoms[idx].charge and mol.atoms[idx].isotope is None for idx in component_atoms)
+    )
+
+
 def require_no_unsupported_radicals(mol: Molecule) -> None:
     """Reject unsupported radical/carbene states instead of silently naming saturated counterparts.
 
@@ -103,17 +112,13 @@ def require_no_unsupported_radicals(mol: Molecule) -> None:
 
     unsupported: list[str] = []
     for comp_atoms in get_connected_components(mol):
-        rad_atoms = [
-            mol.atoms[idx]
-            for idx in sorted(comp_atoms)
-            if mol.atoms[idx].radical_electrons and not _is_supported_noncanonical_valence(mol, mol.atoms[idx])
-        ]
-        if not rad_atoms:
+        rad_atoms = [mol.atoms[idx] for idx in sorted(comp_atoms) if mol.atoms[idx].radical_electrons]
+        if all(_is_supported_noncanonical_valence(mol, atom) for atom in rad_atoms):
             continue
-        if len(rad_atoms) == 1:
-            atom = rad_atoms[0]
-            if atom.symbol == "C" and atom.charge == 0 and atom.radical_electrons in (1, 2):
-                continue
+        # The substituent shortcut must be the only handler for this component.
+        # Filtering out lambda centres here would let a mixed component bypass it.
+        if len(rad_atoms) == 1 and is_supported_carbon_radical(mol, comp_atoms, rad_atoms[0]):
+            continue
         for atom in rad_atoms:
             unsupported.append(f"{atom.idx}:{atom.symbol}(rad={atom.radical_electrons})")
     if unsupported:

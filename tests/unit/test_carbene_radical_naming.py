@@ -92,6 +92,12 @@ def test_carbon_carbenes_and_monoradicals_name_accurately(smiles: str, expected:
 @pytest.mark.parametrize(
     "smiles",
     [
+        "[CH2][S](C)C",
+        "[CH2][P](C)(C)C",
+        "[CH2]C[S](C)C",
+        "[13CH3]",
+        "[CH2]C[18O]C",
+        "[CH2][B-](F)(F)F",
         "C[O]",
         "[CH2][CH2]",
         "[CH3-]",

@@ -195,6 +195,14 @@ name("CC=CC", locant_placement="before_parent").name  # 2-butene
 The CLI takes the same choices as `--style`, `--enclosing-marks`,
 `--thiol-prefix`, `--locant-placement` and `--heterocycle-names`.
 
+### Carbon radicals and carbenes
+
+A neutral carbon centre with one radical electron gives an `-yl` name
+(`[CH3]` → methyl). Two give an `-ylidene` name (`Cl[C]Cl` → dichloromethylidene).
+The engine handles one such centre per connected component. It rejects mixed
+radical centres and components containing both a carbon radical and a formal
+charge or isotope label. Separate salt components are checked independently.
+
 ## CLI
 
 ```bash
