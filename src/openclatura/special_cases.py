@@ -1,5 +1,6 @@
 """Special component naming shortcuts."""
 
+import itertools
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -38,6 +39,7 @@ from .molecule import (
     charged_atoms,
     component_atoms_until_blocked,
 )
+from .naming_audit import UnnamedAtomError
 from .naming_protocols import RecursiveSubgraphNamer
 from .nitrogen_roles import azine_roles
 from .nomenclature import RULES, ChalcogenCitationContext, FunctionalGroupCapability, PrincipalCitationMode
@@ -196,59 +198,253 @@ SINGLE_ATOM_HYDRIDE_IONS = {
     ("Se", -2, 0): "selenide",
 }
 
-# P-21.1.1.1, P-67.1.1.1, P-68.3.1.1.1: small inorganic parents with retained names, matched as whole
-# graphs -- (sorted atom symbols, sorted bonds as (symbol, symbol, order)).
-RETAINED_SMALL_INORGANIC_PARENTS: dict[tuple[tuple[tuple[str, int], ...], tuple[tuple[str, str, int], ...]], str] = {}
+# P-21.1.1.1, P-67.1.1.1, P-68.3.1.1.1, P-72.2: small inorganic parents and common
+# salt counterions with retained names, matched as whole graphs.
+#
+# Supported families & representations:
+# - Retained small hydrides/acids/oxides/pseudohalides: hydroxylamine, hydrogen peroxide,
+#   phosphonic/phosphinic/diphosphoric acid, sulfuric diamide, carbon oxides/sulfides/halides,
+#   cyanate/thiocyanate (both -O-/-S- and -N= resonance forms), cyanide, azide, nitrate,
+#   nitrite, peroxide.
+# - Haloborates & halopnictogenates: tetrafluoroborate, tetrachloroborate,
+#   hexafluorophosphate, hexafluoroarsenate, hexafluoroantimonate.
+# - Oxohalates (both charge-separated [Cl+3]([O-])4 and hypervalent Cl(=O)3[O-] forms):
+#   perchlorate, chlorate, chlorite, hypochlorite, bromate, iodate, periodate.
+# - Thiosulfate (both O=S(=S)([O-])[O-] and [O-]S(=O)(=O)[S-] resonance forms) and
+#   transition-metal oxoanions: permanganate, chromate (both hypervalent and charge-separated),
+#   dichromate.
+#
+# Verification limits:
+# - OPSIN cannot parse hexafluorophosphate, hexafluoroarsenate, or calcium ditetrafluoroborate
+#   (verified via unit tests without OPSIN roundtrip).
+# - Isotopically labelled small inorganic parents are explicitly rejected rather than
+#   silently dropping their nuclide labels.
+SmallAtomSpec = tuple[str, int, int]  # (symbol, formal_charge, total_h_count)
+SmallBondSpec = tuple[int, int, int]  # (atom_u, atom_v, bond_order)
+SmallHistogramKey = tuple[tuple[SmallAtomSpec, ...], tuple[tuple[str, str, int], ...]]
+SmallCanonicalGraphKey = tuple[tuple[SmallAtomSpec, ...], tuple[SmallBondSpec, ...]]
+
+RETAINED_SMALL_INORGANIC_PARENTS: dict[SmallHistogramKey, list[tuple[SmallCanonicalGraphKey, str]]] = {}
 
 
-def _register_small_parent(name: str, atoms: list[tuple[str, int]], bonds: list[tuple[str, str, int]]) -> None:
-    key = (tuple(sorted(atoms)), tuple(sorted((min(a, b), max(a, b), order) for a, b, order in bonds)))
-    RETAINED_SMALL_INORGANIC_PARENTS[key] = name
+def _canonical_small_graph_key(
+    atoms: tuple[SmallAtomSpec, ...],
+    bonds: tuple[SmallBondSpec, ...],
+) -> SmallCanonicalGraphKey:
+    """Return a canonical (node-labels, reindexed-edges) key for a small graph (n <= 9)."""
+
+    n = len(atoms)
+    adj: list[list[tuple[int, int]]] = [[] for _ in range(n)]
+    for u, v, order in bonds:
+        adj[u].append((v, order))
+        adj[v].append((u, order))
+    for nbrs in adj:
+        nbrs.sort()
+
+    # 1-WL color refinement breaks most symmetries in 2-3 passes.
+    colors: list[object] = list(atoms)
+    for _ in range(3):
+        refined = [(colors[idx], tuple((colors[nb], order) for nb, order in adj[idx])) for idx in range(n)]
+        palette = {sig: rank for rank, sig in enumerate(sorted(set(refined)))}
+        colors = [palette[sig] for sig in refined]
+
+    # Group vertices by color; collapse true twins (identical color + exact neighbor list)
+    # so symmetric ligands like F6 around P do not trigger factorial permutations.
+    by_color: dict[int, list[int]] = {}
+    for idx, col in enumerate(colors):
+        by_color.setdefault(int(col), []).append(idx)
+
+    group_choices: list[list[tuple[int, ...]]] = []
+    for col in sorted(by_color):
+        verts = by_color[col]
+        if len(verts) == 1:
+            group_choices.append([(verts[0],)])
+            continue
+        twin_buckets: dict[tuple[tuple[int, int], ...], list[int]] = {}
+        for v in verts:
+            twin_buckets.setdefault(tuple(adj[v]), []).append(v)
+        if len(twin_buckets) == 1:
+            # All vertices in this color class are true twins -> single canonical order.
+            group_choices.append([tuple(verts)])
+        else:
+            bucket_lists = list(twin_buckets.values())
+            perms: list[tuple[int, ...]] = []
+            for bucket_order in itertools.permutations(range(len(bucket_lists))):
+                merged: list[int] = []
+                for b_idx in bucket_order:
+                    merged.extend(bucket_lists[b_idx])
+                perms.append(tuple(merged))
+            group_choices.append(perms)
+
+    best: SmallCanonicalGraphKey | None = None
+    for choice in itertools.product(*group_choices):
+        order = [v for chunk in choice for v in chunk]
+        inv = {old: new for new, old in enumerate(order)}
+        cand_atoms = tuple(atoms[idx] for idx in order)
+        cand_edges = tuple(sorted((min(inv[u], inv[v]), max(inv[u], inv[v]), w) for u, v, w in bonds))
+        cand = (cand_atoms, cand_edges)
+        if best is None or cand < best:
+            best = cand
+    assert best is not None
+    return best
+
+
+def _small_inorganic_histogram(
+    atoms: tuple[SmallAtomSpec, ...],
+    bonds: tuple[SmallBondSpec, ...],
+) -> SmallHistogramKey:
+    return (
+        tuple(sorted(atoms)),
+        tuple(sorted((min(atoms[u][0], atoms[v][0]), max(atoms[u][0], atoms[v][0]), order) for u, v, order in bonds)),
+    )
+
+
+def _register_small_parent(
+    name: str,
+    atoms: list[SmallAtomSpec],
+    bonds: list[SmallBondSpec],
+) -> None:
+    atom_tuple = tuple(atoms)
+    bond_tuple = tuple(bonds)
+    hist = _small_inorganic_histogram(atom_tuple, bond_tuple)
+    canon = _canonical_small_graph_key(atom_tuple, bond_tuple)
+    RETAINED_SMALL_INORGANIC_PARENTS.setdefault(hist, []).append((canon, name))
+
+
+def _star_bonds(center: int, count: int, order: int = 1, start: int = 1) -> list[SmallBondSpec]:
+    return [(center, start + idx, order) for idx in range(count)]
 
 
 for _name, _atoms, _bonds in (
-    ("hydroxylamine", [("N", 0), ("O", 0)], [("N", "O", 1)]),
-    ("hydrogen peroxide", [("O", 0), ("O", 0)], [("O", "O", 1)]),
-    ("phosphonic acid", [("O", 0)] * 3 + [("P", 0)], [("O", "P", 1), ("O", "P", 1), ("O", "P", 2)]),
-    ("phosphinic acid", [("O", 0)] * 2 + [("P", 0)], [("O", "P", 1), ("O", "P", 2)]),
-    ("sulfuric diamide", [("N", 0)] * 2 + [("O", 0)] * 2 + [("S", 0)], [("N", "S", 1)] * 2 + [("O", "S", 2)] * 2),
-    ("diphosphoric acid", [("O", 0)] * 7 + [("P", 0)] * 2, [("O", "P", 1)] * 6 + [("O", "P", 2)] * 2),
+    ("hydroxylamine", [("N", 0, 2), ("O", 0, 1)], [(0, 1, 1)]),
+    ("hydrogen peroxide", [("O", 0, 1), ("O", 0, 1)], [(0, 1, 1)]),
+    ("phosphonic acid", [("O", 0, 0), ("P", 0, 1), ("O", 0, 1), ("O", 0, 1)], [(0, 1, 2), (1, 2, 1), (1, 3, 1)]),
+    ("phosphinic acid", [("O", 0, 0), ("P", 0, 2), ("O", 0, 1)], [(0, 1, 2), (1, 2, 1)]),
+    (
+        "sulfuric diamide",
+        [("N", 0, 2), ("S", 0, 0), ("O", 0, 0), ("O", 0, 0), ("N", 0, 2)],
+        [(0, 1, 1), (1, 2, 2), (1, 3, 2), (1, 4, 1)],
+    ),
+    (
+        "diphosphoric acid",
+        [
+            ("O", 0, 0),
+            ("P", 0, 0),
+            ("O", 0, 1),
+            ("O", 0, 1),
+            ("O", 0, 0),
+            ("P", 0, 0),
+            ("O", 0, 0),
+            ("O", 0, 1),
+            ("O", 0, 1),
+        ],
+        [(0, 1, 2), (1, 2, 1), (1, 3, 1), (1, 4, 1), (4, 5, 1), (5, 6, 2), (5, 7, 1), (5, 8, 1)],
+    ),
     # P-65.2.1.3 / P-65.2.2: carbonic acid halides and the carbon oxides and sulfides.
-    ("carbon dioxide", [("C", 0), ("O", 0), ("O", 0)], [("C", "O", 2)] * 2),
-    ("carbon disulfide", [("C", 0), ("S", 0), ("S", 0)], [("C", "S", 2)] * 2),
-    ("carbonyl sulfide", [("C", 0), ("O", 0), ("S", 0)], [("C", "O", 2), ("C", "S", 2)]),
-    ("carbon monoxide", [("C", -1), ("O", 1)], [("C", "O", 3)]),
+    ("carbon dioxide", [("O", 0, 0), ("C", 0, 0), ("O", 0, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("carbon disulfide", [("S", 0, 0), ("C", 0, 0), ("S", 0, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("carbonyl sulfide", [("O", 0, 0), ("C", 0, 0), ("S", 0, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("carbon monoxide", [("C", -1, 0), ("O", 1, 0)], [(0, 1, 3)]),
     (
         "carbonyl dichloride",
-        [("C", 0), ("O", 0), ("Cl", 0), ("Cl", 0)],
-        [("C", "O", 2), ("C", "Cl", 1), ("C", "Cl", 1)],
+        [("O", 0, 0), ("C", 0, 0), ("Cl", 0, 0), ("Cl", 0, 0)],
+        [(0, 1, 2), (1, 2, 1), (1, 3, 1)],
     ),
-    ("carbonyl difluoride", [("C", 0), ("O", 0), ("F", 0), ("F", 0)], [("C", "O", 2), ("C", "F", 1), ("C", "F", 1)]),
-    ("carbonyl dibromide", [("C", 0), ("O", 0), ("Br", 0), ("Br", 0)], [("C", "O", 2), ("C", "Br", 1), ("C", "Br", 1)]),
-    ("thiocyanic acid", [("C", 0), ("N", 0), ("S", 0)], [("C", "N", 3), ("C", "S", 1)]),
-    ("isocyanic acid", [("C", 0), ("N", 0), ("O", 0)], [("C", "N", 2), ("C", "O", 2)]),
-    ("isothiocyanic acid", [("C", 0), ("N", 0), ("S", 0)], [("C", "N", 2), ("C", "S", 2)]),
-    ("cyanate", [("C", 0), ("N", 0), ("O", -1)], [("C", "N", 3), ("C", "O", 1)]),
-    ("cyanate", [("C", 0), ("N", -1), ("O", 0)], [("C", "N", 2), ("C", "O", 2)]),
-    ("thiocyanate", [("C", 0), ("N", 0), ("S", -1)], [("C", "N", 3), ("C", "S", 1)]),
-    ("thiocyanate", [("C", 0), ("N", -1), ("S", 0)], [("C", "N", 2), ("C", "S", 2)]),
-    ("cyanide", [("C", -1), ("N", 0)], [("C", "N", 3)]),
-    ("azide", [("N", -1), ("N", 1), ("N", -1)], [("N", "N", 2), ("N", "N", 2)]),
-    ("nitrate", [("N", 1), ("O", 0), ("O", -1), ("O", -1)], [("N", "O", 2), ("N", "O", 1), ("N", "O", 1)]),
-    ("nitrite", [("N", 0), ("O", 0), ("O", -1)], [("N", "O", 2), ("N", "O", 1)]),
-    ("peroxide", [("O", -1), ("O", -1)], [("O", "O", 1)]),
+    (
+        "carbonyl difluoride",
+        [("O", 0, 0), ("C", 0, 0), ("F", 0, 0), ("F", 0, 0)],
+        [(0, 1, 2), (1, 2, 1), (1, 3, 1)],
+    ),
+    (
+        "carbonyl dibromide",
+        [("O", 0, 0), ("C", 0, 0), ("Br", 0, 0), ("Br", 0, 0)],
+        [(0, 1, 2), (1, 2, 1), (1, 3, 1)],
+    ),
+    ("thiocyanic acid", [("N", 0, 0), ("C", 0, 0), ("S", 0, 1)], [(0, 1, 3), (1, 2, 1)]),
+    ("isocyanic acid", [("N", 0, 1), ("C", 0, 0), ("O", 0, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("isothiocyanic acid", [("N", 0, 1), ("C", 0, 0), ("S", 0, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("cyanate", [("N", 0, 0), ("C", 0, 0), ("O", -1, 0)], [(0, 1, 3), (1, 2, 1)]),
+    ("cyanate", [("N", -1, 0), ("C", 0, 0), ("O", 0, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("thiocyanate", [("N", 0, 0), ("C", 0, 0), ("S", -1, 0)], [(0, 1, 3), (1, 2, 1)]),
+    ("thiocyanate", [("N", -1, 0), ("C", 0, 0), ("S", 0, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("cyanide", [("C", -1, 0), ("N", 0, 0)], [(0, 1, 3)]),
+    ("azide", [("N", -1, 0), ("N", 1, 0), ("N", -1, 0)], [(0, 1, 2), (1, 2, 2)]),
+    ("nitrate", [("O", -1, 0), ("N", 1, 0), ("O", 0, 0), ("O", -1, 0)], [(0, 1, 1), (1, 2, 2), (1, 3, 1)]),
+    ("nitrite", [("O", 0, 0), ("N", 0, 0), ("O", -1, 0)], [(0, 1, 2), (1, 2, 1)]),
+    ("peroxide", [("O", -1, 0), ("O", -1, 0)], [(0, 1, 1)]),
+    # P-72.2 / inorganic salt counterions (haloborates, halopnictogenates, oxohalates).
+    ("tetrafluoroborate", [("B", -1, 0)] + [("F", 0, 0)] * 4, _star_bonds(0, 4)),
+    ("tetrachloroborate", [("B", -1, 0)] + [("Cl", 0, 0)] * 4, _star_bonds(0, 4)),
+    ("hexafluorophosphate", [("P", -1, 0)] + [("F", 0, 0)] * 6, _star_bonds(0, 6)),
+    ("hexafluoroarsenate", [("As", -1, 0)] + [("F", 0, 0)] * 6, _star_bonds(0, 6)),
+    ("hexafluoroantimonate", [("Sb", -1, 0)] + [("F", 0, 0)] * 6, _star_bonds(0, 6)),
+    ("perchlorate", [("Cl", 3, 0)] + [("O", -1, 0)] * 4, _star_bonds(0, 4)),
+    ("perchlorate", [("Cl", 0, 0), ("O", -1, 0)] + [("O", 0, 0)] * 3, [(0, 1, 1), (0, 2, 2), (0, 3, 2), (0, 4, 2)]),
+    ("chlorate", [("Cl", 2, 0)] + [("O", -1, 0)] * 3, _star_bonds(0, 3)),
+    ("chlorate", [("Cl", 0, 0), ("O", -1, 0)] + [("O", 0, 0)] * 2, [(0, 1, 1), (0, 2, 2), (0, 3, 2)]),
+    ("chlorite", [("Cl", 1, 0)] + [("O", -1, 0)] * 2, _star_bonds(0, 2)),
+    ("chlorite", [("Cl", 0, 0), ("O", -1, 0), ("O", 0, 0)], [(0, 1, 1), (0, 2, 2)]),
+    ("hypochlorite", [("Cl", 0, 0), ("O", -1, 0)], [(0, 1, 1)]),
+    ("bromate", [("Br", 2, 0)] + [("O", -1, 0)] * 3, _star_bonds(0, 3)),
+    ("bromate", [("Br", 0, 0), ("O", -1, 0)] + [("O", 0, 0)] * 2, [(0, 1, 1), (0, 2, 2), (0, 3, 2)]),
+    ("iodate", [("I", 2, 0)] + [("O", -1, 0)] * 3, _star_bonds(0, 3)),
+    ("iodate", [("I", 0, 0), ("O", -1, 0)] + [("O", 0, 0)] * 2, [(0, 1, 1), (0, 2, 2), (0, 3, 2)]),
+    ("periodate", [("I", 3, 0)] + [("O", -1, 0)] * 4, _star_bonds(0, 4)),
+    ("periodate", [("I", 0, 0), ("O", -1, 0)] + [("O", 0, 0)] * 3, [(0, 1, 1), (0, 2, 2), (0, 3, 2), (0, 4, 2)]),
+    (
+        "thiosulfate",
+        [("O", 0, 0), ("S", 0, 0), ("S", 0, 0), ("O", -1, 0), ("O", -1, 0)],
+        [(0, 1, 2), (1, 2, 2), (1, 3, 1), (1, 4, 1)],
+    ),
+    (
+        "thiosulfate",
+        [("O", -1, 0), ("S", 0, 0), ("O", 0, 0), ("O", 0, 0), ("S", -1, 0)],
+        [(0, 1, 1), (1, 2, 2), (1, 3, 2), (1, 4, 1)],
+    ),
+    ("permanganate", [("Mn", 0, 0), ("O", -1, 0)] + [("O", 0, 0)] * 3, [(0, 1, 1), (0, 2, 2), (0, 3, 2), (0, 4, 2)]),
+    ("permanganate", [("Mn", 3, 0)] + [("O", -1, 0)] * 4, _star_bonds(0, 4)),
+    (
+        "chromate",
+        [("Cr", 0, 0)] + [("O", -1, 0)] * 2 + [("O", 0, 0)] * 2,
+        [(0, 1, 1), (0, 2, 1), (0, 3, 2), (0, 4, 2)],
+    ),
+    ("chromate", [("Cr", 2, 0)] + [("O", -1, 0)] * 4, _star_bonds(0, 4)),
+    (
+        "dichromate",
+        [
+            ("O", -1, 0),
+            ("Cr", 0, 0),
+            ("O", 0, 0),
+            ("O", 0, 0),
+            ("O", 0, 0),
+            ("Cr", 0, 0),
+            ("O", 0, 0),
+            ("O", 0, 0),
+            ("O", -1, 0),
+        ],
+        [(0, 1, 1), (1, 2, 2), (1, 3, 2), (1, 4, 1), (4, 5, 1), (5, 6, 2), (5, 7, 2), (5, 8, 1)],
+    ),
 ):
     _register_small_parent(_name, _atoms, _bonds)
 
 
-def _small_inorganic_signature(mol: Molecule, component_atoms: set[int]):
-    atoms = tuple(sorted((mol.atoms[idx].symbol, int(mol.atoms[idx].charge)) for idx in component_atoms))
-    bonds = []
-    for bond in mol.bonds.values():
-        if bond.u in component_atoms and bond.v in component_atoms:
-            a, b = sorted((mol.atoms[bond.u].symbol, mol.atoms[bond.v].symbol))
-            bonds.append((a, b, int(bond.order)))
-    return atoms, tuple(sorted(bonds))
+def _component_small_graph(
+    mol: Molecule,
+    component_atoms: set[int],
+) -> tuple[tuple[SmallAtomSpec, ...], tuple[SmallBondSpec, ...]]:
+    ordered = sorted(component_atoms)
+    remap = {idx: pos for pos, idx in enumerate(ordered)}
+    atoms = tuple(
+        (mol.atoms[idx].symbol, int(mol.atoms[idx].charge), int(mol.atoms[idx].total_h_count)) for idx in ordered
+    )
+    bonds = tuple(
+        sorted(
+            (min(remap[bond.u], remap[bond.v]), max(remap[bond.u], remap[bond.v]), int(bond.order))
+            for bond in mol.bonds.values()
+            if bond.u in component_atoms and bond.v in component_atoms
+        )
+    )
+    return atoms, bonds
 
 
 def small_inorganic_parent_result(mol: Molecule, component_atoms: set[int]) -> SpecialComponentName | None:
@@ -258,9 +454,21 @@ def small_inorganic_parent_result(mol: Molecule, component_atoms: set[int]) -> S
         return None
     if any(mol.atoms[idx].total_h_count for idx in component_atoms if mol.atoms[idx].symbol == "C"):
         return None
-    name = RETAINED_SMALL_INORGANIC_PARENTS.get(_small_inorganic_signature(mol, component_atoms))
+    atoms, bonds = _component_small_graph(mol, component_atoms)
+    candidates = RETAINED_SMALL_INORGANIC_PARENTS.get(_small_inorganic_histogram(atoms, bonds))
+    if not candidates:
+        return None
+    canon = _canonical_small_graph_key(atoms, bonds)
+    name = next((candidate_name for candidate_key, candidate_name in candidates if candidate_key == canon), None)
     if name is None:
         return None
+    if any(mol.atoms[idx].isotope is not None for idx in component_atoms):
+        labelled = ", ".join(
+            f"{idx}:{mol.atoms[idx].isotope}{mol.atoms[idx].symbol}"
+            for idx in sorted(component_atoms)
+            if mol.atoms[idx].isotope is not None
+        )
+        raise UnnamedAtomError(f"Isotopic labels are not supported for retained inorganic parent {name!r}: {labelled}")
     return _component_name_result(mol, component_atoms, name, "small_inorganic_parent")
 
 
@@ -1756,20 +1964,23 @@ def oxoacid_parent_result(mol: Molecule, component_atoms: set[int]) -> SpecialCo
     # CAN genuinely be a stereocentre (confirmed: mol.atoms[role.central].stereo
     # is perceived for e.g. O=[S@](O)[O-]), and this fixed spec name has no
     # machinery to carry that descriptor -- matching the same gap already
-    # fixed in the sibling oxoacid_ester_result. However, unlike that sibling,
-    # deferring here (returning None) currently produces NO name at all for
-    # this shape rather than a worse-but-present one: the general pipeline
-    # has no other mechanism that covers it, likely entangled with a separate,
-    # pre-existing bug where this same anion shape already drops its formal
-    # charge from the name independently of stereo. Trading a wrong-but-present
-    # name for a hard failure is not a net improvement, so this guard is
-    # deliberately NOT added here until that separate gap is understood and
-    # fixed too -- left as a documented, confirmed-but-deferred finding.
+    # fixed in the sibling oxoacid_ester_result. While formal charge on this
+    # anion shape is now preserved via _oxoacid_ester_suffix (e.g. "hydrogen
+    # sulfite"), deferring here (returning None) still produces NO name at all
+    # because the general pipeline has no other mechanism for this shape.
+    # Left as a documented, confirmed-but-deferred stereo finding.
     spec = _matching_oxoacid_spec_for_role(mol, role)
     if spec is None:
         return None
-    if role.has_anion() and spec.get("ester_suffix") and not role.count(OxoLigandRole.HYDROXY):
-        name = spec["ester_suffix"]
+    if any(mol.atoms[idx].isotope is not None for idx in component_atoms):
+        labelled = ", ".join(
+            f"{idx}:{mol.atoms[idx].isotope}{mol.atoms[idx].symbol}"
+            for idx in sorted(component_atoms)
+            if mol.atoms[idx].isotope is not None
+        )
+        raise UnnamedAtomError(f"Isotopic labels are not supported for oxoacid parent {spec['name']!r}: {labelled}")
+    if role.has_anion() and spec.get("ester_suffix"):
+        name = _oxoacid_ester_suffix(spec, role)
     else:
         name = spec["name"]
     bindings = _central_oxo_role_bindings(mol, role, name, "oxoacid_parent")
@@ -2610,6 +2821,13 @@ def homonuclear_chain_parent_result(
     oxide_oxygens = oxide_oxygens or {}
     # The oxide oxygens belong to the parent, not to a branch hanging off it.
     oxide_atoms = set(oxide_oxygens.values())
+    if any(mol.atoms[idx].isotope is not None for idx in chain_set | oxide_atoms):
+        labelled = ", ".join(
+            f"{idx}:{mol.atoms[idx].isotope}{mol.atoms[idx].symbol}"
+            for idx in sorted(chain_set | oxide_atoms)
+            if mol.atoms[idx].isotope is not None
+        )
+        raise UnnamedAtomError(f"Isotopic labels are not supported for homonuclear chain parent: {labelled}")
     ligand_atoms = component_atoms - oxide_atoms
 
     if any(
