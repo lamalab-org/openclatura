@@ -64,6 +64,8 @@ NON_OPSIN_COUNTERIONS = (
     pytest.param("F[P-](F)(F)(F)(F)F", "hexafluorophosphate", id="pf6"),
     pytest.param("F[As-](F)(F)(F)(F)F", "hexafluoroarsenate", id="asf6"),
     pytest.param("[Ca+2].F[B-](F)(F)F.F[B-](F)(F)F", "calcium ditetrafluoroborate", id="ca-bf4-2"),
+    pytest.param("[O-]S(=O)(=O)[S-]", "thiosulfate", id="thiosulfate-s-anion"),
+    pytest.param("[Na+].[Na+].[O-]S(=O)(=O)[S-]", "disodium thiosulfate", id="na2-thiosulfate-s-anion"),
 )
 
 
@@ -88,3 +90,31 @@ def test_inorganic_counterions_roundtrip_through_opsin(smiles: str, expected: st
     check = verify_with_opsin(expected, smiles, standardize_smiles=False)
     assert check.status == "matched", check.to_dict()
     assert check.canonical_original == check.canonical_roundtrip
+
+
+def test_connectivity_counterexample_is_not_named_thiosulfate() -> None:
+    # Same atom/charge/bond multiset as thiosulfate (O=S(=S)([O-])[O-]), but
+    # the oxo and oxido ligands are distributed across two sulfur centres.
+    mol = Chem.MolFromSmiles("O=S=S([O-])[O-]")
+    assert mol is not None
+    result = name_mol(mol)
+    assert result.name != "thiosulfate"
+    assert not result.ok
+
+
+@pytest.mark.parametrize(
+    "smiles",
+    [
+        "[15NH2]O",
+        "[18OH]O",
+        "[18O-]S(=O)(=O)[O-]",
+        "[13C](=O)=O",
+    ],
+)
+def test_isotopic_small_inorganic_parents_fail_explicitly(smiles: str) -> None:
+    mol = Chem.MolFromSmiles(smiles)
+    assert mol is not None
+    result = name_mol(mol)
+    assert not result.ok
+    assert result.name == ""
+    assert "Isotopic labels are not supported" in (result.error or "")
