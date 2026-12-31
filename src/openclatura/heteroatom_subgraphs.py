@@ -996,11 +996,23 @@ def name_group_13_14_subgraph(
     upstream_atom: int | None,
     branch_namer: RecursiveSubgraphNamer,
 ) -> str:
-    is_double = upstream_bond_order(mol, start_idx, upstream_atom) == 2
-    base_suffix = unsubstituted_prefix(mol.atoms[start_idx].symbol) or (
-        "silyl" if mol.atoms[start_idx].symbol == "Si" else "boryl"
-    )
-    suffix = base_suffix + ("idene" if is_double else "")
+    atom = mol.atoms[start_idx]
+    order = upstream_bond_order(mol, start_idx, upstream_atom)
+    is_double = order == 2
+    if atom.charge != 0:
+        # The -anuidyl rules encode one extra hydride. Charge sign alone
+        # cannot distinguish dianions or lower-valence group 14 anions.
+        expected = 4 if atom.symbol in {"B", "Al", "Ga"} else 5
+        valence = atom.total_h_count + sum(mol.get_bond(start_idx, n).order for n in mol.get_neighbors(start_idx))
+        if atom.charge != -1 or order not in (1, 2) or valence != expected:
+            return ""
+        charged_suffix = charged_heteroatom_prefix(atom.symbol, atom.charge, "double" if is_double else "single")
+        if charged_suffix is None:
+            return ""
+        suffix = charged_suffix
+    else:
+        base_suffix = unsubstituted_prefix(atom.symbol) or ("silyl" if atom.symbol == "Si" else "boryl")
+        suffix = base_suffix + ("idene" if is_double else "")
     next_atoms = subgraph_neighbors(mol, start_idx, exclude_atoms, upstream_atom)
     if not next_atoms:
         return suffix
@@ -1009,6 +1021,8 @@ def name_group_13_14_subgraph(
         for nxt in next_atoms
         if (br := _branch_name_text(branch_namer, mol, nxt, exclude_atoms | {start_idx}, start_idx))
     ]
+    if atom.charge and len(branches) != len(next_atoms):
+        return ""
     return f"({format_center_ligands(branches, sort_key=substituent_sort_key)}{suffix})"
 
 
@@ -1020,8 +1034,11 @@ def name_halogen_subgraph(
     branch_namer: RecursiveSubgraphNamer,
 ) -> str:
     symbol = mol.atoms[start_idx].symbol
+    charge = mol.atoms[start_idx].charge
     next_atoms = subgraph_neighbors(mol, start_idx, exclude_atoms, upstream_atom)
     if not next_atoms:
+        if charge != 0:
+            return ""
         return HALOGEN_PREFIXES[symbol]
     # An oxohalogen's charge-separated terminal oxygens are oxo ligands in
     # the neutral lambda hydride. Convert only a completely balanced set.
@@ -1030,8 +1047,10 @@ def name_halogen_subgraph(
         for nxt in next_atoms
         if mol.atoms[nxt].symbol == "O" and _is_charge_normalized_chalcogenido(mol, start_idx, nxt)
     }
-    if len(oxo_atoms) != mol.atoms[start_idx].charge:
+    if len(oxo_atoms) != charge:
         oxo_atoms = set()
+    if charge != 0 and len(oxo_atoms) != charge:
+        return ""
     branches = [
         br
         for nxt in next_atoms
@@ -1090,7 +1109,7 @@ def _name_supported_heteroatom_subgraph(
         )
     if symbol in {"P", "As", "Sb"}:
         return name_pnictogen_subgraph(mol, start_idx, exclude_atoms, upstream_atom, branch_namer, symbol)
-    if symbol in {"Si", "Ge", "Sn", "Pb", "B"}:
+    if symbol in {"Si", "Ge", "Sn", "Pb", "B"} or (symbol in {"Al", "Ga"} and mol.atoms[start_idx].charge):
         return name_group_13_14_subgraph(mol, start_idx, exclude_atoms, upstream_atom, branch_namer)
     return None
 
