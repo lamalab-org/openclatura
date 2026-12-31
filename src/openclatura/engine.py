@@ -92,17 +92,38 @@ def _is_supported_noncanonical_valence(mol: Molecule, atom) -> bool:
     return False
 
 
-def require_no_unsupported_radicals(mol: Molecule) -> None:
-    """Reject atoms with unpaired radical/carbene electrons instead of silently naming saturated counterparts."""
+def is_supported_carbon_radical(mol: Molecule, component_atoms: set[int], atom) -> bool:
+    """Restrict the substituent shortcut to neutral, unlabelled components."""
+    return (
+        atom.symbol == "C"
+        and atom.radical_electrons in (1, 2)
+        and all(not mol.atoms[idx].charge and mol.atoms[idx].isotope is None for idx in component_atoms)
+    )
 
-    radical_atoms = [
-        f"{atom.idx}:{atom.symbol}(rad={atom.radical_electrons})"
-        for atom in mol
-        if atom.radical_electrons and not _is_supported_noncanonical_valence(mol, atom)
-    ]
-    if radical_atoms:
+
+def require_no_unsupported_radicals(mol: Molecule) -> None:
+    """Reject unsupported radical/carbene states instead of silently naming saturated counterparts.
+
+    Single-center neutral Carbon monoradicals (radical_electrons=1) and carbenes
+    (radical_electrons=2) per component are supported; multi-radical components,
+    non-Carbon radicals (other than supported non-canonical lambda/oxonium valences),
+    and charged radicals raise UnsupportedRadicalError.
+    """
+
+    unsupported: list[str] = []
+    for comp_atoms in get_connected_components(mol):
+        rad_atoms = [mol.atoms[idx] for idx in sorted(comp_atoms) if mol.atoms[idx].radical_electrons]
+        if all(_is_supported_noncanonical_valence(mol, atom) for atom in rad_atoms):
+            continue
+        # The substituent shortcut must be the only handler for this component.
+        # Filtering out lambda centres here would let a mixed component bypass it.
+        if len(rad_atoms) == 1 and is_supported_carbon_radical(mol, comp_atoms, rad_atoms[0]):
+            continue
+        for atom in rad_atoms:
+            unsupported.append(f"{atom.idx}:{atom.symbol}(rad={atom.radical_electrons})")
+    if unsupported:
         raise UnsupportedRadicalError(
-            f"Radical/carbene nomenclature is not supported for atoms: {', '.join(radical_atoms)}"
+            f"Radical/carbene nomenclature is not supported for atoms: {', '.join(unsupported)}"
         )
 
 

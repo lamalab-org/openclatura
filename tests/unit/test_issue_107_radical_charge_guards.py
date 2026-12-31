@@ -11,12 +11,9 @@ from openclatura import name as name_one
 @pytest.mark.parametrize(
     "smiles",
     [
-        "Cl[C]Cl",
-        "[C]1C=C1",
-        "[C]=C=C",
-        "C#CC1=C[C]1",
-        "[CH3]",
         "C[O]",
+        "[CH2][CH2]",
+        "C[N]",
     ],
 )
 def test_unsupported_radicals_and_carbenes_report_unsupported_radical_error(smiles: str) -> None:

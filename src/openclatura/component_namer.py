@@ -394,6 +394,89 @@ def name_component(
             )
         return name
 
+    if not is_substituent:
+        from .engine import is_supported_carbon_radical
+
+        rad_atoms = [mol.atoms[idx] for idx in sorted(component_atoms) if mol.atoms[idx].radical_electrons]
+        if len(rad_atoms) == 1 and is_supported_carbon_radical(mol, component_atoms, rad_atoms[0]):
+            rad_atom = rad_atoms[0]
+            aug_mol = Molecule()
+            for atom in mol.atoms.values():
+                aug_mol.add_atom(
+                    atom.symbol,
+                    idx=atom.idx,
+                    charge=atom.charge,
+                    isotope=atom.isotope,
+                    stereo=atom.stereo,
+                    raw_stereo=atom.raw_stereo,
+                    cip=atom.cip,
+                    is_aromatic=atom.is_aromatic,
+                    explicit_h_count=atom.explicit_h_count,
+                    total_h_count=atom.total_h_count,
+                    radical_electrons=0 if atom.idx == rad_atom.idx else atom.radical_electrons,
+                )
+            for bond in mol.bonds.values():
+                aug_mol.add_bond(
+                    bond.u,
+                    bond.v,
+                    order=bond.order,
+                    idx=bond.idx,
+                    stereo=bond.stereo,
+                    in_small_ring=bond.in_small_ring,
+                    cip=bond.cip,
+                )
+            anchor = aug_mol.add_atom("C")
+            aug_mol.add_bond(rad_atom.idx, anchor.idx, order=rad_atom.radical_electrons)
+            raw_rad_name = name_subgraph(
+                aug_mol,
+                rad_atom.idx,
+                {anchor.idx},
+                upstream_atom=anchor.idx,
+                omit_redundant_locants=omit_redundant_locants,
+            )
+            rad_name, _ = split_rendered_substituent_name(raw_rad_name)
+            if rad_name.startswith("(") and rad_name.endswith(")"):
+                depth = 0
+                wrapped = True
+                for pos, ch in enumerate(rad_name):
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                        if depth == 0 and pos < len(rad_name) - 1:
+                            wrapped = False
+                            break
+                if wrapped and depth == 0:
+                    rad_name = rad_name[1:-1]
+            if not rad_name.endswith("ylidene" if rad_atom.radical_electrons == 2 else "yl"):
+                from .engine import UnsupportedRadicalError
+
+                raise UnsupportedRadicalError(
+                    f"Radical/carbene nomenclature is not supported for atoms: "
+                    f"{rad_atom.idx}:{rad_atom.symbol}(rad={rad_atom.radical_electrons})"
+                )
+            role_name = "carbene_ylidene" if rad_atom.radical_electrons == 2 else "carbon_radical_yl"
+            name, bindings, token_spans, rewrite_history = _shortcut_component_result(
+                mol,
+                component_atoms,
+                rad_name,
+                stage="radical",
+                role=role_name,
+                emit_metadata=emit_metadata,
+                token_debug=token_debug,
+            )
+            if return_trace and return_tree:
+                return (
+                    name,
+                    [],
+                    _component_shortcut_tree(name, component_atoms, bindings, token_spans, role=role_name),
+                )
+            if return_trace:
+                return name, []
+            if return_tree:
+                return name, _component_shortcut_tree(name, component_atoms, bindings, token_spans, role=role_name)
+            return name
+
     def name_component_again(
         next_mol: Molecule,
         next_atoms: set[int],
