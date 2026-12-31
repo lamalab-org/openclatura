@@ -997,8 +997,15 @@ def name_group_13_14_subgraph(
     branch_namer: RecursiveSubgraphNamer,
 ) -> str:
     atom = mol.atoms[start_idx]
-    is_double = upstream_bond_order(mol, start_idx, upstream_atom) == 2
+    order = upstream_bond_order(mol, start_idx, upstream_atom)
+    is_double = order == 2
     if atom.charge != 0:
+        # The -anuidyl rules encode one extra hydride. Charge sign alone
+        # cannot distinguish dianions or lower-valence group 14 anions.
+        expected = 4 if atom.symbol in {"B", "Al", "Ga"} else 5
+        valence = atom.total_h_count + sum(mol.get_bond(start_idx, n).order for n in mol.get_neighbors(start_idx))
+        if atom.charge != -1 or order not in (1, 2) or valence != expected:
+            return ""
         charged_suffix = charged_heteroatom_prefix(atom.symbol, atom.charge, "double" if is_double else "single")
         if charged_suffix is None:
             return ""
@@ -1014,6 +1021,8 @@ def name_group_13_14_subgraph(
         for nxt in next_atoms
         if (br := _branch_name_text(branch_namer, mol, nxt, exclude_atoms | {start_idx}, start_idx))
     ]
+    if atom.charge and len(branches) != len(next_atoms):
+        return ""
     return f"({format_center_ligands(branches, sort_key=substituent_sort_key)}{suffix})"
 
 
@@ -1100,7 +1109,7 @@ def _name_supported_heteroatom_subgraph(
         )
     if symbol in {"P", "As", "Sb"}:
         return name_pnictogen_subgraph(mol, start_idx, exclude_atoms, upstream_atom, branch_namer, symbol)
-    if symbol in {"Si", "Ge", "Sn", "Pb", "B"}:
+    if symbol in {"Si", "Ge", "Sn", "Pb", "B"} or (symbol in {"Al", "Ga"} and mol.atoms[start_idx].charge):
         return name_group_13_14_subgraph(mol, start_idx, exclude_atoms, upstream_atom, branch_namer)
     return None
 

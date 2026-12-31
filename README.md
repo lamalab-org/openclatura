@@ -223,6 +223,15 @@ Other possible skipped statuses include `skipped_no_opsin` when `py2opsin` is
 not installed. Install `openclatura[opsin]` and Java 8+ for full CLI
 verification.
 
+### Charged substituents
+
+For single and double attachments the anionic hydride prefixes require charge
+−1 and total bond order (including hydrogen) of four for B, Al and Ga or five
+for Si, Ge, Sn and Pb. For example, `CC[BH3-]` gives `boranuidylethane`.
+Unsupported charge or valence combinations and unbalanced halogen charges
+are rejected in this naming path. Metal–carbon bonds must survive input
+sanitization for these prefixes to apply.
+
 ## Explaining a name
 
 Two renderers turn the same decision trace into prose. Both are deterministic —
