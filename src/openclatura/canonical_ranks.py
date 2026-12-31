@@ -35,10 +35,18 @@ def _initial_invariant(mol: Molecule, idx: int, atom_ids: frozenset[int]) -> tup
         if neighbor not in atom_ids
     )
     bond_orders = sorted(_order(mol, idx, neighbor) for neighbor in neighbors)
+    h_isotopes = tuple(
+        sorted(
+            mol.atoms[neighbor].isotope
+            for neighbor in mol.get_neighbors(idx)
+            if mol.atoms[neighbor].symbol == "H" and mol.atoms[neighbor].isotope is not None
+        )
+    )
     return (
         atom.symbol,
         atom.charge,
         atom.isotope or 0,
+        h_isotopes,
         len(neighbors),
         atom.total_h_count + external_valence,
         bool(atom.is_aromatic),

@@ -2950,7 +2950,9 @@ def simple_central_parent_hydride_result(
         return None
     prefix = _grouped_ligand_prefix(ligand_names)
     lambda_text = "" if (oxide_oxygen is not None or onium) else _lambda_text(mol, central)
-    parent = f"{lambda_text}{RULES.components.mononuclear_parent_hydrides[central_symbol]}"
+    central_isotope = mol.atoms[central].isotope
+    isotope_prefix = f"({central_isotope}{central_symbol})" if central_isotope is not None else ""
+    parent = f"{isotope_prefix}{lambda_text}{RULES.components.mononuclear_parent_hydrides[central_symbol]}"
     if oxide_oxygen is not None:
         parent = f"{parent} oxide"
     elif onium:

@@ -507,6 +507,8 @@ class NamingEngine:
         if not mol.atoms:
             return ""
 
+        from .isotope_naming import assert_isotopes_preserved
+
         names = []
         for component in get_connected_components(mol):
             component_name = self._name_component(
@@ -515,6 +517,7 @@ class NamingEngine:
                 omit_redundant_locants=omit_redundant_locants,
             )
             if component_name:
+                assert_isotopes_preserved(mol, component, component_name)
                 names.append((component_name, _component_charge(mol, component)))
         names.sort(key=lambda item: self._component_sort_key(*item))
         return " ".join(_multiply_identical_ions(names))
@@ -550,6 +553,8 @@ class NamingEngine:
             data={"components": [sorted(component) for component in components]},
         )
 
+        from .isotope_naming import assert_isotopes_preserved
+
         named_components = []
         for component in components:
             component_name, trace, tree = self._name_component(
@@ -562,6 +567,7 @@ class NamingEngine:
                 omit_redundant_locants=omit_redundant_locants,
             )
             if component_name:
+                assert_isotopes_preserved(mol, component, component_name)
                 named_components.append((component_name, trace, tree, _component_charge(mol, component)))
 
         named_components.sort(key=lambda item: self._component_sort_key(item[0], item[3]))

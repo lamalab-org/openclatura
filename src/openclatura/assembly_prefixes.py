@@ -111,7 +111,12 @@ def format_substituent_prefixes(parts: AssemblyParts, spiro_subs) -> str:
         return ""
     grouped = group_substituents(parts.substituents)
     prefix_parts = []
-    for name in sorted(grouped.keys(), key=substituent_sort_key):
+
+    def _grouped_sort_key(name: str):
+        locs = tuple(sorted(parse_locant(loc) for item in grouped[name] for loc in item.locants))
+        return (substituent_sort_key(name), locs, name)
+
+    for name in sorted(grouped.keys(), key=_grouped_sort_key):
         items = grouped[name]
         outer_parentheses_optional = all(item.outer_parentheses_optional for item in items)
         locs = sorted([loc for item in items for loc in item.locants], key=parse_locant)
